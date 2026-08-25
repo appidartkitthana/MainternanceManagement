@@ -149,9 +149,9 @@ export default function AdminLTELayout({
                   {notifications.length === 0 ? (
                     <div className="p-6 text-center text-gray-400 font-sans text-[11px]">ไม่มีหมวดแจ้งค้างระงับขณะนี้</div>
                   ) : (
-                    notifications.map((n) => (
+                    notifications.map((n, idx) => (
                       <div 
-                        key={n.id} 
+                        key={`${n.id || 'notif'}-${idx}`} 
                         className={`p-2.5 text-[11px] rounded transition duration-150 hover:bg-gray-50 dark:hover:bg-zinc-700 flex flex-col gap-1 ${
                           n.type === 'danger' ? 'border-l-3 border-l-red-500' :
                           n.type === 'warning' ? 'border-l-3 border-l-orange-500' : 'border-l-3 border-l-blue-400'

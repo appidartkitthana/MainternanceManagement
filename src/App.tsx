@@ -46,6 +46,20 @@ import {
   supabase
 } from './lib/supabaseClient';
 
+// Helper to ensure unique IDs across records
+const ensureUniqueEntities = <T extends { id: string }>(items: T[]): T[] => {
+  const seen = new Set<string>();
+  return items.map((item, index) => {
+    if (!item.id || seen.has(item.id)) {
+      const newId = `${item.id || 'ITEM'}-${Date.now().toString(36)}-${index}-${Math.random().toString(36).substring(2, 6)}`;
+      seen.add(newId);
+      return { ...item, id: newId };
+    }
+    seen.add(item.id);
+    return item;
+  });
+};
+
 export default function App() {
   // Global States
   const [users, setUsers] = useState<User[]>(INITIAL_USERS);
@@ -56,8 +70,8 @@ export default function App() {
   const [pmPlans, setPmPlans] = useState<PreventiveMaintenance[]>(INITIAL_PREVENTIVE_MAINTENANCE);
   const [pmSchedules, setPmSchedules] = useState<MaintenanceSchedule[]>(INITIAL_MAINTENANCE_SCHEDULE);
   const [transactions, setTransactions] = useState<SpareTransaction[]>(INITIAL_SPARE_TRANSACTIONS);
-  const [notifications, setNotifications] = useState<SystemNotification[]>(INITIAL_NOTIFICATIONS);
-  const [auditLogs, setAuditLogs] = useState<AuditLog[]>(INITIAL_AUDIT_LOGS);
+  const [notifications, setNotifications] = useState<SystemNotification[]>(() => ensureUniqueEntities(INITIAL_NOTIFICATIONS));
+  const [auditLogs, setAuditLogs] = useState<AuditLog[]>(() => ensureUniqueEntities(INITIAL_AUDIT_LOGS));
 
   // Initialize and Sync Supabase & Firebase in background
   const refreshAllData = async () => {
@@ -108,8 +122,8 @@ export default function App() {
       if (dbPmPlans.length > 0) setPmPlans(dbPmPlans);
       if (dbPmScheds.length > 0) setPmSchedules(dbPmScheds);
       if (dbTrans.length > 0) setTransactions(dbTrans);
-      if (dbNotifications.length > 0) setNotifications(dbNotifications);
-      if (dbLogs.length > 0) setAuditLogs(dbLogs);
+      if (dbNotifications.length > 0) setNotifications(ensureUniqueEntities(dbNotifications));
+      if (dbLogs.length > 0) setAuditLogs(ensureUniqueEntities(dbLogs));
 
       console.log('[Storage] Loaded and synced successfully.');
     } catch (err) {
@@ -429,7 +443,8 @@ export default function App() {
 
   // Core Alert Trigger Function
   const triggerNotification = (title: string, message: string, type: 'info' | 'warning' | 'danger' | 'success') => {
-    const nextId = `NTF-${String(notifications.length + 1).padStart(3, '0')}`;
+    const uniqueSuffix = `${Date.now()}-${Math.random().toString(36).substring(2, 8)}`;
+    const nextId = `NTF-${uniqueSuffix}`;
     const newAlert: SystemNotification = {
       id: nextId,
       title,
@@ -439,7 +454,8 @@ export default function App() {
       isRead: false
     };
     setNotifications(prev => {
-      const next = [newAlert, ...prev];
+      const filtered = prev.filter(n => n.id !== nextId);
+      const next = [newAlert, ...filtered];
       saveDocument('notifications', newAlert).catch(console.error);
       return next;
     });
@@ -450,7 +466,8 @@ export default function App() {
 
   // Core Logging Function
   const addAuditLog = (action: string, details: string) => {
-    const nextId = `LOG-${String(auditLogs.length + 1).padStart(4, '0')}`;
+    const uniqueSuffix = `${Date.now()}-${Math.random().toString(36).substring(2, 8)}`;
+    const nextId = `LOG-${uniqueSuffix}`;
     const newLog: AuditLog = {
       id: nextId,
       userId: currentUser?.id || 'GUEST',
@@ -461,7 +478,8 @@ export default function App() {
       details
     };
     setAuditLogs(prev => {
-      const next = [newLog, ...prev];
+      const filtered = prev.filter(l => l.id !== nextId);
+      const next = [newLog, ...filtered];
       saveDocument('audit_logs', newLog).catch(console.error);
       return next;
     });
