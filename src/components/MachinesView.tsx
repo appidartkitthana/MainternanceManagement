@@ -1,11 +1,34 @@
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
+ * 
+ * CMMS Machine Registry (Master Data & Single Source of Truth)
  */
 
-import React, { useState } from 'react';
-import { Machine, UserRole } from '../types';
-import { PlusCircle, Search, Edit2, Trash2, Download, Eye, ExternalLink, ShieldCheck } from 'lucide-react';
+import React, { useState, useRef, useMemo } from 'react';
+import { Machine, UserRole, MachineType, Department } from '../types';
+import { 
+  PlusCircle, 
+  Search, 
+  Download, 
+  Eye, 
+  Upload, 
+  Building2, 
+  MapPin, 
+  Calendar, 
+  Tag, 
+  Image as ImageIcon,
+  CheckCircle2,
+  AlertCircle,
+  Layers,
+  Table as TableIcon,
+  LayoutGrid,
+  Edit,
+  Trash2,
+  AlertTriangle
+} from 'lucide-react';
+import { MACHINE_CATEGORIES, DEPARTMENTS } from '../data/mockData';
+import { uploadMachineImage, isMachineIdUnique } from '../lib/dbClient';
 
 interface MachinesViewProps {
   machines: Machine[];
@@ -22,692 +45,1215 @@ export default function MachinesView({
   addAuditLog,
   triggerNotification
 }: MachinesViewProps) {
+  const [viewMode, setViewMode] = useState<'table' | 'grid'>('table');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedDept, setSelectedDept] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState('');
   const [selectedStatus, setSelectedStatus] = useState('');
+  const [selectedLeaseFilter, setSelectedLeaseFilter] = useState(''); // 'all' | 'leased' | 'owned'
+  
   const [showModal, setShowModal] = useState(false);
   const [viewDetailMachine, setViewDetailMachine] = useState<Machine | null>(null);
   const [editingMachine, setEditingMachine] = useState<Machine | null>(null);
+  const [deletingMachine, setDeletingMachine] = useState<Machine | null>(null);
 
-  // Form states
+  // Form states - Machine Master Data
   const [machineId, setMachineId] = useState('');
   const [name, setName] = useState('');
   const [typeId, setTypeId] = useState('MT-01');
-  const [departmentId, setDepartmentId] = useState('DEP-PRO-A');
+  const [departmentId, setDepartmentId] = useState('DEP-01');
   const [location, setLocation] = useState('');
   const [brand, setBrand] = useState('');
   const [model, setModel] = useState('');
-  const [serialNumber, setSerialNumber] = useState('');
-  const [startDate, setStartDate] = useState('2026-01-01');
+  const [startDate, setStartDate] = useState(new Date().toISOString().split('T')[0]); // วันที่เริ่มต้นรับความพร้อม (Ready Date)
   const [imageUrl, setImageUrl] = useState('');
+  const [imagePreview, setImagePreview] = useState('');
   const [status, setStatus] = useState<'Operational' | 'Repairing' | 'Breakdown' | 'Decommissioned'>('Operational');
+  
+  // Leasing Option states
+  const [isLeased, setIsLeased] = useState(false);
   const [currentCustomer, setCurrentCustomer] = useState('');
   const [currentSite, setCurrentSite] = useState('');
   const [rentalHistory, setRentalHistory] = useState<any[]>([]);
 
-  const filteredMachines = machines.filter(m => {
-    const matchSearch = m.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
-                        m.id.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                        m.serialNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                        (m.currentCustomer && m.currentCustomer.toLowerCase().includes(searchTerm.toLowerCase())) ||
-                        (m.currentSite && m.currentSite.toLowerCase().includes(searchTerm.toLowerCase()));
-    const matchDept = selectedDept ? m.departmentId === selectedDept : true;
-    const matchStatus = selectedStatus ? m.status === selectedStatus : true;
+  // File Upload Ref
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [uploadError, setUploadError] = useState('');
+  const [isUploading, setIsUploading] = useState(false);
 
-    return matchSearch && matchDept && matchStatus;
-  });
+  // Categories & Departments lookup
+  const categoriesList: MachineType[] = MACHINE_CATEGORIES;
+  const departmentsList: Department[] = DEPARTMENTS;
 
+  const getCategoryName = (tId: string) => {
+    const found = categoriesList.find(c => c.id === tId);
+    return found ? found.name : tId;
+  };
+
+  const getDepartmentName = (dId: string) => {
+    const found = departmentsList.find(d => d.id === dId);
+    return found ? found.name : dId;
+  };
+
+  // Filtered Machines
+  const filteredMachines = useMemo(() => {
+    return machines.filter(m => {
+      const catName = getCategoryName(m.typeId);
+      const deptName = getDepartmentName(m.departmentId);
+      
+      const matchSearch = 
+        m.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
+        m.id.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        catName.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        deptName.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        (m.location && m.location.toLowerCase().includes(searchTerm.toLowerCase())) ||
+        (m.brand && m.brand.toLowerCase().includes(searchTerm.toLowerCase())) ||
+        (m.model && m.model.toLowerCase().includes(searchTerm.toLowerCase())) ||
+        (m.currentCustomer && m.currentCustomer.toLowerCase().includes(searchTerm.toLowerCase())) ||
+        (m.currentSite && m.currentSite.toLowerCase().includes(searchTerm.toLowerCase()));
+
+      const matchDept = selectedDept ? m.departmentId === selectedDept : true;
+      const matchCat = selectedCategory ? m.typeId === selectedCategory : true;
+      const matchStatus = selectedStatus ? m.status === selectedStatus : true;
+      
+      const matchLease = 
+        selectedLeaseFilter === 'leased' ? m.isLeased === true :
+        selectedLeaseFilter === 'owned' ? m.isLeased !== true : true;
+
+      return matchSearch && matchDept && matchCat && matchStatus && matchLease;
+    });
+  }, [machines, searchTerm, selectedDept, selectedCategory, selectedStatus, selectedLeaseFilter]);
+
+  // Open Create Modal
   const handleOpenAdd = () => {
     setEditingMachine(null);
-    setMachineId(`MC-INJ-${String(machines.length + 1).padStart(3, '0')}`);
+    setMachineId('');
     setName('');
     setTypeId('MT-01');
-    setDepartmentId('DEP-PRO-A');
+    setDepartmentId('DEP-01');
     setLocation('');
     setBrand('');
     setModel('');
-    setSerialNumber('');
-    setStartDate('2026-06-10');
-    setImageUrl('https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=500');
+    setStartDate(new Date().toISOString().split('T')[0]);
+    setImageUrl('https://images.unsplash.com/photo-1581091226825-a6a2a5aee158?w=500&auto=format&fit=crop&q=60');
+    setImagePreview('https://images.unsplash.com/photo-1581091226825-a6a2a5aee158?w=500&auto=format&fit=crop&q=60');
     setStatus('Operational');
+    setIsLeased(false);
     setCurrentCustomer('');
     setCurrentSite('');
     setRentalHistory([]);
+    setUploadError('');
     setShowModal(true);
   };
 
-  const handleOpenEdit = (m: Machine, e: React.MouseEvent) => {
-    e.stopPropagation();
+  // Open Edit Modal
+  const handleOpenEdit = (m: Machine, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
     setEditingMachine(m);
     setMachineId(m.id);
     setName(m.name);
-    setTypeId(m.typeId);
-    setDepartmentId(m.departmentId);
-    setLocation(m.location);
-    setBrand(m.brand);
-    setModel(m.model);
-    setSerialNumber(m.serialNumber);
-    setStartDate(m.startDate);
-    setImageUrl(m.imageUrl);
-    setStatus(m.status);
+    setTypeId(m.typeId || 'MT-01');
+    setDepartmentId(m.departmentId || 'DEP-01');
+    setLocation(m.location || '');
+    setBrand(m.brand || '');
+    setModel(m.model || '');
+    setStartDate(m.startDate || new Date().toISOString().split('T')[0]);
+    setImageUrl(m.imageUrl || '');
+    setImagePreview(m.imageUrl || '');
+    setStatus(m.status || 'Operational');
+    setIsLeased(!!m.isLeased || !!m.currentCustomer);
     setCurrentCustomer(m.currentCustomer || '');
     setCurrentSite(m.currentSite || '');
     setRentalHistory(m.rentalHistory || []);
+    setUploadError('');
     setShowModal(true);
   };
 
-  const handleSave = (e: React.FormEvent) => {
-    e.preventDefault();
+  // Open Delete Modal
+  const handleOpenDelete = (m: Machine, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
     if (currentUserRole !== 'Admin' && currentUserRole !== 'Supervisor') {
-      alert('เฉพาะแผนก Admin หรือ Supervisor เท่านั้นที่ได้รับอนุญาตให้เพิ่มหรือแก้ไขข้อมูลเครื่องจักรระวางเครื่องได้!');
+      alert('เฉพาะผู้ดูแลระบบ (Admin) หรือ หัวหน้างาน (Supervisor) เท่านั้นที่ได้รับสิทธิ์ลบหรือปลดระวางเครื่องจักร!');
+      return;
+    }
+    setDeletingMachine(m);
+  };
+
+  // Execute Hard Delete
+  const handleConfirmHardDelete = () => {
+    if (!deletingMachine) return;
+    const target = deletingMachine;
+    setMachines(prev => prev.filter(m => m.id !== target.id));
+    addAuditLog('Delete Machine', `Permanently deleted machine: ${target.name} (${target.id})`);
+    triggerNotification('ลบเครื่องจักรสำเร็จ', `ลบข้อมูลเครื่องจักร ${target.id} ออกจากระบบเรียบร้อยแล้ว`, 'danger');
+    setDeletingMachine(null);
+  };
+
+  // Execute Soft Delete (Decommission)
+  const handleConfirmDecommission = () => {
+    if (!deletingMachine) return;
+    const target = deletingMachine;
+    setMachines(prev => prev.map(m => m.id === target.id ? {
+      ...m,
+      status: 'Decommissioned',
+      isActive: false
+    } : m));
+    addAuditLog('Decommission Machine', `Decommissioned machine: ${target.name} (${target.id})`);
+    triggerNotification('ปลดระวางสำเร็จ', `ปรับสถานะเครื่องจักร ${target.id} เป็นปลดระวางเรียบร้อย`, 'warning');
+    setDeletingMachine(null);
+  };
+
+  // Handle Image File Upload
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      setUploadError('กรุณาเลือกไฟล์รูปภาพเท่านั้น (JPG, PNG, WEBP)');
       return;
     }
 
-    if (editingMachine) {
-      // Edit
-      setMachines(prev => prev.map(m => m.id === machineId ? {
-        ...m,
-        id: machineId,
-        name,
-        typeId,
-        departmentId,
-        location,
-        brand,
-        model,
-        serialNumber,
-        startDate,
-        imageUrl,
-        status,
-        currentCustomer: currentCustomer || undefined,
-        currentSite: currentSite || undefined,
-        rentalHistory: rentalHistory.length > 0 ? rentalHistory : undefined
-      } : m));
-      addAuditLog('Edit Machine', `Updated machine specifications and lease info for: ${name} (${machineId})`);
-      triggerNotification('บันทึกสำเร็จ', 'อัปเดตสเป็คและประวัติการปล่อยเช่าเสร็จสมบูรณ์', 'success');
-    } else {
-      // Add
-      if (machines.some(m => m.id === machineId)) {
-        alert('ชื่อรหัสเครื่องจักรซ้ำกับประวัติเดิม! กรุณากำหนดไอดีรหัสความปลอดภัยอีกครั้ง');
+    try {
+      setIsUploading(true);
+      setUploadError('');
+      const dataUrl = await uploadMachineImage(file);
+      setImageUrl(dataUrl);
+      setImagePreview(dataUrl);
+      triggerNotification('อัปโหลดรูปภาพสำเร็จ', `โหลดภาพ ${file.name} เรียบร้อยแล้ว`, 'success');
+    } catch (err: any) {
+      console.error('Image upload error:', err);
+      setUploadError(err.message || 'ไม่สามารถอัปโหลดไฟล์รูปภาพได้');
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
+  const handleRemoveImage = () => {
+    setImageUrl('');
+    setImagePreview('');
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  };
+
+  // Save Machine (Add or Edit)
+  const handleSave = (e: React.FormEvent) => {
+    e.preventDefault();
+
+    if (currentUserRole !== 'Admin' && currentUserRole !== 'Supervisor') {
+      alert('เฉพาะบทบาท Admin หรือ Supervisor เท่านั้นที่ได้รับอนุญาตให้จัดการทะเบียนเครื่องจักร!');
+      return;
+    }
+
+    const trimmedId = machineId.trim().toUpperCase();
+    const trimmedName = name.trim();
+
+    // 1. Mandatory Validation Checks
+    if (!trimmedId) {
+      alert('กรุณาระบุรหัสเครื่องจักร (Machine ID)!');
+      return;
+    }
+
+    if (!trimmedName) {
+      alert('กรุณาระบุชื่อเครื่องจักร!');
+      return;
+    }
+
+    if (!typeId) {
+      alert('กรุณาเลือกกลุ่มหมวดหมู่เครื่องจักร!');
+      return;
+    }
+
+    if (!departmentId) {
+      alert('กรุณาเลือกแผนกเจ้าของดูแล!');
+      return;
+    }
+
+    if (!startDate) {
+      alert('กรุณาระบุวันที่เริ่มต้นรับความพร้อม (Ready Date)!');
+      return;
+    }
+
+    // 2. Machine ID Uniqueness Check
+    if (!editingMachine) {
+      if (!isMachineIdUnique(machines, trimmedId)) {
+        alert(`Machine ID "${trimmedId}" นี้มีอยู่ในระบบแล้ว กรุณาระบุ Machine ID ใหม่!`);
         return;
       }
-      const newMac: Machine = {
-        id: machineId,
-        name,
+    }
+
+    // 3. Leasing Options Validation
+    if (isLeased) {
+      if (!currentCustomer.trim()) {
+        alert('กรุณาระบุชื่อลูกค้าปัจจุบันที่เช่า (Customer Name) สำหรับเครื่องจักรเช่า!');
+        return;
+      }
+      if (!currentSite.trim()) {
+        alert('กรุณาระบุสถานที่ใช้งานติดตั้ง (Site Location) สำหรับเครื่องจักรเช่า!');
+        return;
+      }
+    }
+
+    const resolvedCategoryName = getCategoryName(typeId);
+    const resolvedDepartmentName = getDepartmentName(departmentId);
+
+    if (editingMachine) {
+      // Edit existing machine
+      setMachines(prev => prev.map(m => m.id === editingMachine.id ? {
+        ...m,
+        id: trimmedId,
+        name: trimmedName,
         typeId,
+        categoryName: resolvedCategoryName,
         departmentId,
-        location,
-        brand,
-        model,
-        serialNumber,
+        departmentName: resolvedDepartmentName,
+        location: location.trim(),
+        brand: brand.trim(),
+        model: model.trim(),
         startDate,
-        imageUrl,
+        imageUrl: imageUrl || 'https://images.unsplash.com/photo-1581091226825-a6a2a5aee158?w=500',
         status,
-        currentCustomer: currentCustomer || undefined,
-        currentSite: currentSite || undefined,
+        isActive: status !== 'Decommissioned',
+        isLeased,
+        currentCustomer: isLeased ? currentCustomer.trim() : undefined,
+        currentSite: isLeased ? currentSite.trim() : undefined,
+        rentalHistory: rentalHistory.length > 0 ? rentalHistory : undefined
+      } : m));
+
+      addAuditLog('Edit Machine', `Updated Machine Master: ${trimmedName} (${trimmedId})`);
+      triggerNotification('บันทึกสำเร็จ', `อัปเดตข้อมูลเครื่องจักร ${trimmedId} ลงฐานข้อมูลจริงแล้ว`, 'success');
+    } else {
+      // Register new machine
+      const newMachine: Machine = {
+        id: trimmedId,
+        name: trimmedName,
+        typeId,
+        categoryName: resolvedCategoryName,
+        departmentId,
+        departmentName: resolvedDepartmentName,
+        location: location.trim(),
+        brand: brand.trim(),
+        model: model.trim(),
+        startDate,
+        imageUrl: imageUrl || 'https://images.unsplash.com/photo-1581091226825-a6a2a5aee158?w=500',
+        status,
+        isActive: status !== 'Decommissioned',
+        isLeased,
+        currentCustomer: isLeased ? currentCustomer.trim() : undefined,
+        currentSite: isLeased ? currentSite.trim() : undefined,
         rentalHistory: rentalHistory.length > 0 ? rentalHistory : undefined
       };
-      setMachines(prev => [...prev, newMac]);
-      addAuditLog('Register Machine', `Registered asset and lease: ${name} (ID: ${machineId})`);
-      triggerNotification('ลงทะเบียนสำเร็จ', 'บันทึกเครื่องจัดระวางทะเบียนพร้อมสิทธิการเช่าเรียบร้อย', 'success');
+
+      setMachines(prev => [newMachine, ...prev]);
+      addAuditLog('Register Machine', `Created Machine Master: ${trimmedName} (${trimmedId})`);
+      triggerNotification('ลงทะเบียนสำเร็จ', `เพิ่มเครื่องจักร ${trimmedId} เข้าสู่ Master Data สำเร็จ`, 'success');
     }
+
     setShowModal(false);
   };
 
-  const handleDelete = (id: string, name: string, e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (currentUserRole !== 'Admin') {
-      alert('บทบาท Admin เท่านั้นที่ได้รับการอนุญาตลบเครื่องจักรออกจากสารบบการผลิตความปลอดภัย!');
-      return;
-    }
-    if (window.confirm(`คุณแน่ใจว่าต้องการลบเครื่องจักรกล "${name}" (ID: ${id}) ออกจากทะเบียน? ข้อมูลนี้และประวัติตอบรับจะสูญสิ้น`)) {
-      setMachines(prev => prev.filter(m => m.id !== id));
-      addAuditLog('Delete Machine', `Removed machine: ${name} (ID: ${id})`);
-      triggerNotification('ลบสำเร็จ', 'นำข้อมลทะเบียนเครื่องออกเรียบร้อย', 'warning');
-    }
-  };
-
+  // Export Machine Registry to CSV
   const handleExportExcel = () => {
     let csvContent = '\uFEFF';
-    csvContent += 'รหัสเครื่องจักร,ชื่อเครื่องจักร,แผนกสังกัด,สถานที่ติดตั้ง,ยี่ห้อ,รุ่น,Serial Number,เริ่มใช้งาน,สถานะปัจจุบัน,ลูกค้าผู้เช่าปัจจุบัน,ไซต์งานเช่าปัจจุบัน\n';
+    csvContent += 'Machine ID,ชื่อเครื่องจักร,หมวดหมู่,แผนกเจ้าของดูแล,สถานที่ติดตั้ง,ยี่ห้อ,รุ่น,วันที่เริ่มต้นรับความพร้อม,สถานะ,เครื่องเช่า,ชื่อลูกค้าผู้เช่า,ไซต์งานติดตั้ง\n';
+    
     filteredMachines.forEach(m => {
-      csvContent += `"${m.id}","${m.name}","${m.departmentId}","${m.location}","${m.brand}","${m.model}","${m.serialNumber}","${m.startDate}","${m.status}","${m.currentCustomer || 'ไม่มี'}","${m.currentSite || 'ไม่มี'}"\n`;
+      csvContent += `"${m.id}","${m.name}","${getCategoryName(m.typeId)}","${getDepartmentName(m.departmentId)}","${m.location || '-'}","${m.brand || '-'}","${m.model || '-'}","${m.startDate}","${m.status}","${m.isLeased ? 'ใช่' : 'ไม่'}","${m.currentCustomer || '-'}","${m.currentSite || '-'}"\n`;
     });
+
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
-    link.setAttribute('download', 'MMS_Machines_Database.csv');
+    link.setAttribute('download', `CMMS_Machines_Master_${new Date().toISOString().slice(0, 10)}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-    triggerNotification('Export Excel', 'จัดเตรียมและดาวน์โหลดสรุปตารางเครื่องจักรสำเร็จ', 'success');
+    triggerNotification('Export Master Data', 'ดาวน์โหลดข้อมูลทะเบียนเครื่องจักรสำเร็จ', 'success');
+  };
+
+  const getStatusBadge = (st: string) => {
+    switch (st) {
+      case 'Operational':
+        return (
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800">
+            <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse"></span>
+            ทำงานปกติ (Ready)
+          </span>
+        );
+      case 'Repairing':
+        return (
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
+            <span className="h-2 w-2 rounded-full bg-amber-500"></span>
+            อยู่ระหว่างซ่อม
+          </span>
+        );
+      case 'Breakdown':
+        return (
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-300 border border-red-300 dark:border-red-800">
+            <span className="h-2 w-2 rounded-full bg-red-600 animate-ping"></span>
+            เครื่องชำรุด (Breakdown)
+          </span>
+        );
+      case 'Decommissioned':
+      default:
+        return (
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-gray-100 text-gray-700 dark:bg-zinc-700 dark:text-zinc-300 border border-gray-300 dark:border-zinc-600">
+            <span className="h-2 w-2 rounded-full bg-gray-400"></span>
+            ปลดระวาง
+          </span>
+        );
+    }
   };
 
   return (
-    <div className="space-y-6" id="machines-portal">
-      {/* Search Filter Header row */}
-      <div className="flex flex-wrap justify-between items-center bg-white dark:bg-zinc-800 p-4 rounded-md shadow-sm border border-gray-100 dark:border-zinc-700 gap-4">
-        <div className="flex items-center gap-2">
-          <ShieldCheck className="h-5 w-5 text-blue-500" />
-          <h3 className="text-base font-bold text-gray-800 dark:text-zinc-100 font-sans">
-            ทะเบียนพิกัดเครื่องจักร (Machinery Assets Register)
-          </h3>
-          <span className="bg-blue-100 text-blue-800 dark:bg-blue-950/40 dark:text-blue-300 text-xs px-2.5 py-0.5 rounded font-mono font-bold">
-            {machines.length} เครื่องรันไทม์
-          </span>
+    <div className="space-y-5" id="machines-master-portal">
+      
+      {/* Header & Controls */}
+      <div className="bg-white dark:bg-zinc-800 p-4 rounded-xl shadow-xs border border-gray-200 dark:border-zinc-700 space-y-3">
+        <div className="flex flex-wrap justify-between items-center gap-3">
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 bg-blue-600 text-white rounded-xl shadow-xs">
+              <Layers className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h2 className="text-base font-bold text-gray-900 dark:text-zinc-100">
+                  ทะเบียนเครื่องจักร (Machinery Assets Master Data)
+                </h2>
+                <span className="bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 text-xs px-2.5 py-0.5 rounded-full font-mono font-bold border border-blue-200 dark:border-blue-800">
+                  {machines.length} เครื่อง
+                </span>
+              </div>
+              <p className="text-xs text-gray-500 dark:text-zinc-400 mt-0.5">
+                ฐานข้อมูลหลักเครื่องจักรทั้งหมดในระบบ ตารางแสดงผลพร้อม Action จัดการ แก้ไข และลบข้อมูล
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {/* View Mode Toggle: Table / Grid */}
+            <div className="flex items-center bg-gray-100 dark:bg-zinc-700 p-1 rounded-lg border border-gray-200 dark:border-zinc-600">
+              <button
+                type="button"
+                onClick={() => setViewMode('table')}
+                className={`px-3 py-1.5 rounded-md text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+                  viewMode === 'table'
+                    ? 'bg-white dark:bg-zinc-800 text-blue-600 dark:text-blue-400 shadow-xs'
+                    : 'text-gray-600 dark:text-zinc-400 hover:text-gray-900 dark:hover:text-zinc-200'
+                }`}
+                title="มุมมองตาราง (Table View)"
+              >
+                <TableIcon className="h-4 w-4" />
+                <span>ตาราง (Table)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('grid')}
+                className={`px-3 py-1.5 rounded-md text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+                  viewMode === 'grid'
+                    ? 'bg-white dark:bg-zinc-800 text-blue-600 dark:text-blue-400 shadow-xs'
+                    : 'text-gray-600 dark:text-zinc-400 hover:text-gray-900 dark:hover:text-zinc-200'
+                }`}
+                title="มุมมองการ์ด (Grid View)"
+              >
+                <LayoutGrid className="h-4 w-4" />
+                <span>การ์ด (Grid)</span>
+              </button>
+            </div>
+
+            <button
+              onClick={handleExportExcel}
+              className="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-xs"
+              title="Export ข้อมูลเป็นไฟล์ CSV"
+            >
+              <Download className="h-4 w-4" />
+              <span>Export CSV</span>
+            </button>
+
+            {(currentUserRole === 'Admin' || currentUserRole === 'Supervisor') && (
+              <button
+                onClick={handleOpenAdd}
+                className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-xs"
+              >
+                <PlusCircle className="h-4 w-4" />
+                <span>เพิ่มเครื่องจักรใหม่</span>
+              </button>
+            )}
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
-          <div className="relative flex-1 sm:w-48">
+        {/* Filter Controls Row */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-2.5 pt-3 border-t border-gray-150 dark:border-zinc-700">
+          <div className="relative">
             <input
               type="text"
-              placeholder="ค้นหารหัส, S/N, ลูกค้า หรือ ไซต์..."
+              placeholder="ค้นหารหัส, ชื่อ, ลูกค้า, ยี่ห้อ..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full text-xs rounded border border-gray-300 dark:border-zinc-700 bg-gray-50 dark:bg-zinc-800 p-2 pl-8 text-gray-900 dark:text-zinc-100"
+              className="w-full text-xs rounded-lg border border-gray-300 dark:border-zinc-700 bg-gray-50 dark:bg-zinc-900 p-2.5 pl-8 text-gray-900 dark:text-zinc-100 outline-none focus:ring-2 focus:ring-blue-500/30"
             />
             <Search className="h-3.5 w-3.5 absolute left-2.5 top-3 text-gray-400" />
           </div>
 
           <select
+            value={selectedCategory}
+            onChange={(e) => setSelectedCategory(e.target.value)}
+            className="rounded-lg border border-gray-300 dark:border-zinc-700 bg-gray-50 dark:bg-zinc-900 p-2.5 text-xs text-gray-900 dark:text-zinc-100 outline-none focus:ring-2 focus:ring-blue-500/30 font-medium"
+          >
+            <option value="">หมวดหมู่ทั้งหมด (11 ประเภท)</option>
+            {categoriesList.map(cat => (
+              <option key={cat.id} value={cat.id}>{cat.name}</option>
+            ))}
+          </select>
+
+          <select
             value={selectedDept}
             onChange={(e) => setSelectedDept(e.target.value)}
-            className="rounded border border-gray-300 dark:border-zinc-700 bg-gray-50 dark:bg-zinc-800 p-2 text-xs text-gray-900 dark:text-zinc-100 w-full sm:w-auto"
+            className="rounded-lg border border-gray-300 dark:border-zinc-700 bg-gray-50 dark:bg-zinc-900 p-2.5 text-xs text-gray-900 dark:text-zinc-100 outline-none focus:ring-2 focus:ring-blue-500/30 font-medium"
           >
             <option value="">แผนกทั้งหมด</option>
-            <option value="DEP-PRO-A">Line A (แกะแบบและขึ้นรูป)</option>
-            <option value="DEP-PRO-B">Line B (แปรรูปและหลอม)</option>
-            <option value="DEP-PACK">ฝ่ายบรรจุภัณฑ์</option>
-            <option value="DEP-UTIL">ห้องเครื่อง Utility</option>
+            {departmentsList.map(dept => (
+              <option key={dept.id} value={dept.id}>{dept.name}</option>
+            ))}
           </select>
 
           <select
             value={selectedStatus}
             onChange={(e) => setSelectedStatus(e.target.value)}
-            className="rounded border border-gray-300 dark:border-zinc-700 bg-gray-50 dark:bg-zinc-800 p-2 text-xs text-gray-900 dark:text-zinc-100 w-full sm:w-auto font-bold"
+            className="rounded-lg border border-gray-300 dark:border-zinc-700 bg-gray-50 dark:bg-zinc-900 p-2.5 text-xs text-gray-900 dark:text-zinc-100 outline-none focus:ring-2 focus:ring-blue-500/30 font-semibold"
           >
             <option value="">สถานะทั้งหมด</option>
-            <option value="Operational" className="text-green-500">🟢 ทำงานปกติ (Operational)</option>
-            <option value="Repairing" className="text-yellow-600">🟡 อยู่ระหว่างซ่อม (Repairing)</option>
-            <option value="Breakdown" className="text-red-500">🔴 เครื่องชำรุด (Breakdown)</option>
-            <option value="Decommissioned" className="text-gray-400">⚪ ปลดระวาง (Decommissioned)</option>
+            <option value="Operational">🟢 ทำงานปกติ (Operational)</option>
+            <option value="Repairing">🟡 อยู่ระหว่างซ่อม (Repairing)</option>
+            <option value="Breakdown">🔴 เครื่องชำรุด (Breakdown)</option>
+            <option value="Decommissioned">⚪ ปลดระวาง (Decommissioned)</option>
           </select>
 
-          <button
-            onClick={handleExportExcel}
-            className="p-1 px-3 bg-emerald-500 hover:bg-emerald-600 text-white rounded text-xs font-bold transition flex items-center gap-1.5 cursor-pointer h-8.5 w-full sm:w-auto justify-center"
-            title="Export csv/excel"
+          <select
+            value={selectedLeaseFilter}
+            onChange={(e) => setSelectedLeaseFilter(e.target.value)}
+            className="rounded-lg border border-gray-300 dark:border-zinc-700 bg-gray-50 dark:bg-zinc-900 p-2.5 text-xs text-gray-900 dark:text-zinc-100 outline-none focus:ring-2 focus:ring-blue-500/30 font-medium"
           >
-            <Download className="h-4 w-4" />
-            <span className="sm:inline">Export Excel</span>
-          </button>
-
-          {(currentUserRole === 'Admin' || currentUserRole === 'Supervisor') && (
-            <button
-              onClick={handleOpenAdd}
-              className="px-3.5 py-1.5 bg-blue-500 hover:bg-blue-600 text-white rounded text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer h-8.5 w-full sm:w-auto justify-center"
-            >
-              <PlusCircle className="h-4 w-4" />
-              <span>เพิ่มเครื่องจักร</span>
-            </button>
-          )}
+            <option value="">สิทธิ์ถือครองทั้งหมด</option>
+            <option value="leased">🏢 เครื่องปล่อยเช่า (Leasing)</option>
+            <option value="owned">🏭 เครื่องของโรงงาน (Owned)</option>
+          </select>
         </div>
       </div>
 
-      {/* Main Grid Card list */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {filteredMachines.map(m => {
-          return (
-            <div
-              key={m.id}
-              onClick={() => setViewDetailMachine(m)}
-              className="group cursor-pointer bg-white dark:bg-zinc-800 hover:shadow-xl transition-all rounded-md overflow-hidden shadow-sm border border-gray-150 dark:border-zinc-700/60 flex flex-col justify-between"
-            >
-              {/* Picture banner */}
-              <div className="h-44 relative bg-gray-100 dark:bg-zinc-900 overflow-hidden">
-                <img
-                  src={m.imageUrl || 'https://images.unsplash.com/photo-1518770660439-4636190af475?w=500'}
-                  alt={m.name}
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                />
-                
-                {/* Status Badges hover */}
-                <div className="absolute top-3 right-3">
-                  <span className={`px-2.5 py-1 rounded text-[10px] font-bold shadow-md tracking-wider ${
-                    m.status === 'Operational' ? 'bg-green-500 text-white' :
-                    m.status === 'Repairing' ? 'bg-yellow-500 text-black' :
-                    m.status === 'Breakdown' ? 'bg-red-500 text-white animate-pulse' :
-                    'bg-gray-500 text-white'
-                  }`}>
-                    {m.status === 'Operational' ? '🟢 ทำงานปกติ' :
-                     m.status === 'Repairing' ? '🟡 กำลังซ่อมบำรุง' :
-                     m.status === 'Breakdown' ? '🔴 หยุดเครื่องเสีย' : '⚪ ปลดระวางการทำงาน'}
-                  </span>
+      {/* ------------------------------------------------------------- */}
+      {/* 1. TABLE VIEW (DEFAULT & HIGH EFFICIENCY)                     */}
+      {/* ------------------------------------------------------------- */}
+      {viewMode === 'table' && (
+        <div className="bg-white dark:bg-zinc-800 rounded-xl shadow-xs border border-gray-200 dark:border-zinc-700 overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="bg-gray-50/80 dark:bg-zinc-850/80 border-b border-gray-200 dark:border-zinc-700 text-gray-600 dark:text-zinc-300 font-bold uppercase text-[10.5px] tracking-wider">
+                  <th className="py-3 px-3.5 whitespace-nowrap">รหัสเครื่องจักร / รูปภาพ</th>
+                  <th className="py-3 px-3.5 whitespace-nowrap min-w-[200px]">ชื่อเครื่องจักร & ยี่ห้อ/รุ่น</th>
+                  <th className="py-3 px-3.5 whitespace-nowrap">หมวดหมู่</th>
+                  <th className="py-3 px-3.5 whitespace-nowrap min-w-[170px]">แผนก / สถานที่ติดตั้ง</th>
+                  <th className="py-3 px-3.5 whitespace-nowrap min-w-[160px]">สิทธิ์ถือครอง / ลูกค้าเช่า</th>
+                  <th className="py-3 px-3.5 whitespace-nowrap">วันที่พร้อมใช้</th>
+                  <th className="py-3 px-3.5 whitespace-nowrap text-center">สถานะ</th>
+                  <th className="py-3 px-3.5 whitespace-nowrap text-center min-w-[150px] sticky right-0 bg-gray-50/95 dark:bg-zinc-850/95 shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.05)]">
+                    ดำเนินการ (Action)
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-150 dark:divide-zinc-750">
+                {filteredMachines.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="py-12 text-center text-gray-500 dark:text-zinc-400">
+                      <div className="flex flex-col items-center justify-center space-y-2">
+                        <AlertCircle className="h-8 w-8 text-gray-400" />
+                        <p className="font-bold text-sm">ไม่พบเครื่องจักรที่ตรงกับเงื่อนไขการค้นหา</p>
+                        <p className="text-xs text-gray-400">ลองล้างคำค้นหาหรือตัวกรองหมวดหมู่/แผนก</p>
+                      </div>
+                    </td>
+                  </tr>
+                ) : (
+                  filteredMachines.map((m, idx) => {
+                    const categoryName = getCategoryName(m.typeId);
+                    const departmentName = getDepartmentName(m.departmentId);
+
+                    return (
+                      <tr
+                        key={m.id}
+                        onClick={() => setViewDetailMachine(m)}
+                        className="hover:bg-blue-50/40 dark:hover:bg-zinc-750/50 transition-colors cursor-pointer group"
+                      >
+                        {/* Machine ID & Thumbnail */}
+                        <td className="py-2.5 px-3.5 whitespace-nowrap">
+                          <div className="flex items-center gap-2.5">
+                            <div className="h-10 w-12 rounded-md overflow-hidden bg-gray-100 dark:bg-zinc-900 border border-gray-200 dark:border-zinc-700 shrink-0">
+                              <img
+                                src={m.imageUrl || 'https://images.unsplash.com/photo-1581091226825-a6a2a5aee158?w=200'}
+                                alt={m.name}
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                              />
+                            </div>
+                            <div>
+                              <span className="font-mono font-bold text-blue-600 dark:text-blue-400 block text-xs">
+                                {m.id}
+                              </span>
+                              <span className="text-[10px] text-gray-400 dark:text-zinc-500">
+                                #{idx + 1}
+                              </span>
+                            </div>
+                          </div>
+                        </td>
+
+                        {/* Name, Brand & Model */}
+                        <td className="py-2.5 px-3.5">
+                          <div className="font-bold text-gray-900 dark:text-zinc-100 line-clamp-1 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
+                            {m.name}
+                          </div>
+                          <div className="text-[11px] text-gray-500 dark:text-zinc-400 flex items-center gap-1.5 mt-0.5">
+                            <Tag className="h-3 w-3 text-gray-400 shrink-0" />
+                            <span>
+                              {m.brand ? `${m.brand} ${m.model || ''}` : 'ไม่ระบุยี่ห้อ/รุ่น'}
+                            </span>
+                          </div>
+                        </td>
+
+                        {/* Category */}
+                        <td className="py-2.5 px-3.5 whitespace-nowrap">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded text-[10.5px] font-semibold bg-gray-100 dark:bg-zinc-700 text-gray-800 dark:text-zinc-200 border border-gray-200 dark:border-zinc-600">
+                            {categoryName}
+                          </span>
+                        </td>
+
+                        {/* Department & Location */}
+                        <td className="py-2.5 px-3.5">
+                          <div className="font-semibold text-gray-800 dark:text-zinc-200 truncate">
+                            {departmentName}
+                          </div>
+                          <div className="text-[11px] text-gray-500 dark:text-zinc-400 flex items-center gap-1 mt-0.5 truncate">
+                            <MapPin className="h-3 w-3 text-gray-400 shrink-0" />
+                            <span>{m.location || 'ไม่ได้ระบุสถานที่'}</span>
+                          </div>
+                        </td>
+
+                        {/* Ownership / Leasing */}
+                        <td className="py-2.5 px-3.5">
+                          {m.isLeased || m.currentCustomer ? (
+                            <div className="bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/60 rounded px-2 py-1 space-y-0.5 max-w-[200px]">
+                              <span className="text-[10px] font-extrabold text-blue-700 dark:text-blue-300 uppercase flex items-center gap-1">
+                                <Building2 className="h-3 w-3" /> เช่า: {m.currentCustomer}
+                              </span>
+                              {m.currentSite && (
+                                <p className="text-[10px] text-gray-500 dark:text-zinc-400 truncate">
+                                  📍 {m.currentSite}
+                                </p>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-[11px] text-gray-500 dark:text-zinc-400">
+                              <span>🏭</span> โรงงาน (Owned)
+                            </span>
+                          )}
+                        </td>
+
+                        {/* Ready Date */}
+                        <td className="py-2.5 px-3.5 whitespace-nowrap font-mono text-[11px] text-gray-600 dark:text-zinc-300">
+                          {m.startDate || '-'}
+                        </td>
+
+                        {/* Status */}
+                        <td className="py-2.5 px-3.5 whitespace-nowrap text-center">
+                          {getStatusBadge(m.status)}
+                        </td>
+
+                        {/* ACTION COLUMN */}
+                        <td 
+                          className="py-2.5 px-3.5 whitespace-nowrap text-center sticky right-0 bg-white/95 dark:bg-zinc-800/95 group-hover:bg-blue-50/95 dark:group-hover:bg-zinc-750/95 transition-colors shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.05)]"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="flex items-center justify-center gap-1.5">
+                            {/* View Detail Button */}
+                            <button
+                              type="button"
+                              onClick={() => setViewDetailMachine(m)}
+                              className="p-1.5 text-gray-600 hover:text-blue-600 dark:text-zinc-400 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/50 rounded-md transition cursor-pointer"
+                              title="ดูรายละเอียดสเป็คเครื่องจักร"
+                            >
+                              <Eye className="h-4 w-4" />
+                            </button>
+
+                            {/* Edit Button */}
+                            {(currentUserRole === 'Admin' || currentUserRole === 'Supervisor') && (
+                              <button
+                                type="button"
+                                onClick={(e) => handleOpenEdit(m, e)}
+                                className="px-2 py-1 bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/50 dark:hover:bg-blue-900/60 text-blue-600 dark:text-blue-300 rounded-md font-bold text-[11px] flex items-center gap-1 transition cursor-pointer border border-blue-200 dark:border-blue-800"
+                                title="แก้ไขข้อมูลเครื่องจักร"
+                              >
+                                <Edit className="h-3.5 w-3.5" />
+                                <span>แก้ไข</span>
+                              </button>
+                            )}
+
+                            {/* Delete / Decommission Button */}
+                            {(currentUserRole === 'Admin' || currentUserRole === 'Supervisor') && (
+                              <button
+                                type="button"
+                                onClick={(e) => handleOpenDelete(m, e)}
+                                className="px-2 py-1 bg-red-50 hover:bg-red-100 dark:bg-red-950/50 dark:hover:bg-red-900/60 text-red-600 dark:text-red-300 rounded-md font-bold text-[11px] flex items-center gap-1 transition cursor-pointer border border-red-200 dark:border-red-800"
+                                title="ลบหรือปลดระวางเครื่องจักร"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                <span>ลบ</span>
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Table Footer Count */}
+          <div className="p-3 bg-gray-50/80 dark:bg-zinc-850/80 border-t border-gray-200 dark:border-zinc-700 flex flex-wrap items-center justify-between text-xs text-gray-500 dark:text-zinc-400 gap-2">
+            <span>
+              แสดงข้อมูลเครื่องจักร <b>{filteredMachines.length}</b> จากทั้งหมด <b>{machines.length}</b> รายการ
+            </span>
+            <div className="flex items-center gap-3 text-[11px]">
+              <span className="flex items-center gap-1">
+                <span className="h-2 w-2 rounded-full bg-emerald-500"></span> ปกติ: {machines.filter(m => m.status === 'Operational').length}
+              </span>
+              <span className="flex items-center gap-1">
+                <span className="h-2 w-2 rounded-full bg-amber-500"></span> ซ่อม: {machines.filter(m => m.status === 'Repairing').length}
+              </span>
+              <span className="flex items-center gap-1">
+                <span className="h-2 w-2 rounded-full bg-red-500"></span> ชำรุด: {machines.filter(m => m.status === 'Breakdown').length}
+              </span>
+              <span className="flex items-center gap-1">
+                <span className="h-2 w-2 rounded-full bg-gray-400"></span> ปลดระวาง: {machines.filter(m => m.status === 'Decommissioned').length}
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ------------------------------------------------------------- */}
+      {/* 2. GRID CARDS VIEW (ALTERNATIVE VISUAL MODE)                 */}
+      {/* ------------------------------------------------------------- */}
+      {viewMode === 'grid' && (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {filteredMachines.length === 0 ? (
+            <div className="col-span-full bg-white dark:bg-zinc-800 p-12 text-center rounded-xl border border-gray-200 dark:border-zinc-700 space-y-3">
+              <AlertCircle className="h-10 w-10 text-gray-400 mx-auto" />
+              <p className="text-gray-500 dark:text-zinc-400 font-bold text-sm">ไม่พบเครื่องจักรที่ตรงกับเงื่อนไขการค้นหา</p>
+              {(currentUserRole === 'Admin' || currentUserRole === 'Supervisor') && (
+                <button
+                  onClick={handleOpenAdd}
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-md text-xs font-bold inline-flex items-center gap-1.5"
+                >
+                  <PlusCircle className="h-4 w-4" /> เพิ่มเครื่องจักรใหม่เข้าระบบ
+                </button>
+              )}
+            </div>
+          ) : (
+            filteredMachines.map(m => {
+              const categoryName = getCategoryName(m.typeId);
+              const departmentName = getDepartmentName(m.departmentId);
+
+              return (
+                <div
+                  key={m.id}
+                  onClick={() => setViewDetailMachine(m)}
+                  className="group cursor-pointer bg-white dark:bg-zinc-800 hover:shadow-xl transition-all rounded-xl overflow-hidden border border-gray-200 dark:border-zinc-700 flex flex-col justify-between"
+                >
+                  {/* Machine Photo Header */}
+                  <div className="h-44 relative bg-gray-100 dark:bg-zinc-900 overflow-hidden">
+                    <img
+                      src={m.imageUrl || 'https://images.unsplash.com/photo-1581091226825-a6a2a5aee158?w=500'}
+                      alt={m.name}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    />
+
+                    {/* Status Badge */}
+                    <div className="absolute top-3 right-3">
+                      {getStatusBadge(m.status)}
+                    </div>
+
+                    {/* Category Pill Tag */}
+                    <div className="absolute top-3 left-3">
+                      <span className="bg-zinc-900/85 backdrop-blur-xs text-white text-[10px] px-2 py-0.5 rounded font-semibold border border-white/20">
+                        {categoryName}
+                      </span>
+                    </div>
+
+                    {/* Bottom Gradient overlay with ID and Name */}
+                    <div className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/90 via-black/50 to-transparent p-3">
+                      <span className="font-mono text-[11px] font-bold text-blue-400 block tracking-wider">{m.id}</span>
+                      <h4 className="text-white font-bold text-sm truncate">{m.name}</h4>
+                    </div>
+                  </div>
+
+                  {/* Card Body - Specifications and Department */}
+                  <div className="p-4 space-y-3 text-xs text-gray-600 dark:text-zinc-300 flex-1">
+                    
+                    {/* Department & Location */}
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <span className="text-gray-400 block text-[10px] flex items-center gap-1">
+                          <Building2 className="h-3 w-3" /> แผนกเจ้าของดูแล:
+                        </span>
+                        <span className="font-bold text-gray-800 dark:text-zinc-200 block truncate">{departmentName}</span>
+                      </div>
+
+                      <div>
+                        <span className="text-gray-400 block text-[10px] flex items-center gap-1">
+                          <MapPin className="h-3 w-3" /> สถานที่ติดตั้ง:
+                        </span>
+                        <span className="font-semibold block truncate">{m.location || 'ไม่ได้ระบุ'}</span>
+                      </div>
+                    </div>
+
+                    {/* Ready Date & Brand / Model */}
+                    <div className="grid grid-cols-2 gap-2 border-t pt-2 border-gray-100 dark:border-zinc-700/60 font-mono text-[11px]">
+                      <div>
+                        <span className="text-gray-400 block font-sans text-[10px] flex items-center gap-1">
+                          <Calendar className="h-3 w-3" /> รับความพร้อม (Ready):
+                        </span>
+                        <span className="font-semibold text-gray-700 dark:text-zinc-300 block truncate">{m.startDate}</span>
+                      </div>
+
+                      <div>
+                        <span className="text-gray-400 block font-sans text-[10px] flex items-center gap-1">
+                          <Tag className="h-3 w-3" /> ยี่ห้อ/รุ่น:
+                        </span>
+                        <span className="font-semibold text-gray-700 dark:text-zinc-300 block truncate">
+                          {m.brand ? `${m.brand} ${m.model || ''}` : '-'}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Leasing Option Section */}
+                    <div className="border-t pt-2 border-gray-100 dark:border-zinc-700/60">
+                      {m.isLeased || m.currentCustomer ? (
+                        <div className="bg-blue-50/70 dark:bg-blue-950/30 p-2.5 rounded-md border border-blue-200 dark:border-blue-900/50 space-y-0.5">
+                          <span className="text-blue-700 dark:text-blue-400 font-extrabold text-[10px] uppercase tracking-wider flex items-center gap-1">
+                            <Building2 className="h-3 w-3" /> เครื่องปล่อยเช่า (Leased)
+                          </span>
+                          <div className="font-bold text-gray-900 dark:text-zinc-100 truncate">{m.currentCustomer}</div>
+                          <div className="text-gray-600 dark:text-zinc-400 text-[10.5px] truncate">
+                            📍 ไซต์งาน: {m.currentSite || 'ไม่ระบุไซต์งาน'}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="bg-gray-50 dark:bg-zinc-900/40 p-2 rounded border border-gray-150 dark:border-zinc-800 text-center text-gray-400 dark:text-zinc-500 italic text-[10.5px]">
+                          🏭 ใช้งานภายในโรงงาน (Owned Equipment)
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Card Footer Actions */}
+                  <div className="p-3 border-t border-gray-100 dark:border-zinc-700/70 bg-gray-50/70 dark:bg-zinc-850/50 flex justify-between items-center">
+                    <span className="text-[10px] text-gray-400 flex items-center gap-1">
+                      <Eye className="h-3.5 w-3.5 text-blue-500" /> คลิกเพื่อดูสเป็คเต็ม
+                    </span>
+
+                    {(currentUserRole === 'Admin' || currentUserRole === 'Supervisor') && (
+                      <div className="flex gap-1.5" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          onClick={(e) => handleOpenEdit(m, e)}
+                          className="px-2.5 py-1 bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/40 dark:hover:bg-blue-900/50 text-blue-600 dark:text-blue-400 rounded text-xs font-bold transition cursor-pointer flex items-center gap-1"
+                        >
+                          <Edit className="h-3.5 w-3.5" /> แก้ไข
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => handleOpenDelete(m, e)}
+                          className="px-2.5 py-1 bg-red-50 hover:bg-red-100 dark:bg-red-950/40 dark:hover:bg-red-900/50 text-red-600 dark:text-red-400 rounded text-xs font-bold transition cursor-pointer flex items-center gap-1"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" /> ลบ
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      )}
+
+      {/* ------------------------------------------------------------- */}
+      {/* 3. DELETE / DECOMMISSION CONFIRMATION MODAL                   */}
+      {/* ------------------------------------------------------------- */}
+      {deletingMachine && (
+        <div className="fixed inset-0 bg-black/65 flex items-center justify-center p-4 z-50 animate-fade-in font-sans">
+          <div className="bg-white dark:bg-zinc-850 rounded-2xl shadow-2xl max-w-md w-full border border-gray-200 dark:border-zinc-700 overflow-hidden">
+            <div className="p-5 text-center space-y-3">
+              <div className="h-12 w-12 rounded-full bg-red-100 dark:bg-red-950/60 text-red-600 dark:text-red-400 flex items-center justify-center mx-auto">
+                <AlertTriangle className="h-6 w-6" />
+              </div>
+
+              <div>
+                <h3 className="text-base font-bold text-gray-900 dark:text-zinc-100">
+                  ยืนยันการจัดการเครื่องจักร
+                </h3>
+                <p className="text-xs text-gray-500 dark:text-zinc-400 mt-1">
+                  เครื่องจักร: <b className="text-gray-900 dark:text-zinc-200">{deletingMachine.name}</b> ({deletingMachine.id})
+                </p>
+              </div>
+
+              <p className="text-xs text-gray-600 dark:text-zinc-300 text-left bg-gray-50 dark:bg-zinc-900 p-3 rounded-lg border border-gray-200 dark:border-zinc-700 leading-relaxed">
+                กรุณาเลือกรูปแบบการดำเนินการที่ต้องการ:
+                <br />• <b>ปลดระวาง (แนะนำ):</b> คงประวัติงานซ่อมและใบสั่งงานไว้ แต่ปิดการใช้งานเครื่อง
+                <br />• <b>ลบข้อมูลถาวร:</b> ลบเครื่องจักรออกจากฐานข้อมูล
+              </p>
+            </div>
+
+            <div className="p-4 bg-gray-50 dark:bg-zinc-900/70 border-t border-gray-200 dark:border-zinc-700 flex flex-col sm:flex-row justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeletingMachine(null)}
+                className="px-4 py-2 bg-gray-200 hover:bg-gray-300 dark:bg-zinc-700 dark:hover:bg-zinc-600 rounded-lg text-xs font-bold cursor-pointer"
+              >
+                ยกเลิก
+              </button>
+              
+              <button
+                type="button"
+                onClick={handleConfirmDecommission}
+                className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold cursor-pointer flex items-center justify-center gap-1.5 shadow-xs"
+              >
+                <span>⚪ ปลดระวาง (Decommission)</span>
+              </button>
+
+              {currentUserRole === 'Admin' && (
+                <button
+                  type="button"
+                  onClick={handleConfirmHardDelete}
+                  className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-bold cursor-pointer flex items-center justify-center gap-1.5 shadow-xs"
+                >
+                  <Trash2 className="h-4 w-4" />
+                  <span>ลบถาวร</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ------------------------------------------------------------- */}
+      {/* 4. MACHINE CREATE / EDIT MODAL FORM                           */}
+      {/* ------------------------------------------------------------- */}
+      {showModal && (
+        <div className="fixed inset-0 bg-black/65 flex items-center justify-center p-4 z-50 animate-fade-in font-sans">
+          <div className="bg-white dark:bg-zinc-800 rounded-xl shadow-2xl max-w-xl w-full border border-gray-200 dark:border-zinc-700 max-h-[90vh] flex flex-col overflow-hidden">
+            
+            {/* Modal Header */}
+            <div className="p-4 border-b border-gray-200 dark:border-zinc-700 flex justify-between items-center bg-gray-50 dark:bg-zinc-850 flex-shrink-0">
+              <div className="flex items-center gap-2">
+                <div className="p-1.5 bg-blue-600 text-white rounded-md">
+                  <PlusCircle className="h-4 w-4" />
+                </div>
+                <h4 className="font-bold text-gray-900 dark:text-zinc-100 text-sm">
+                  {editingMachine ? `แก้ไขสเป็คเครื่องจักร: ${editingMachine.id}` : 'ลงทะเบียนเครื่องจักรใหม่ (Machine Master)'}
+                </h4>
+              </div>
+              <button 
+                onClick={() => setShowModal(false)} 
+                className="text-gray-400 hover:text-gray-700 dark:hover:text-white font-bold text-xl cursor-pointer p-1"
+              >
+                ×
+              </button>
+            </div>
+
+            {/* Modal Form Content */}
+            <form onSubmit={handleSave} className="p-5 space-y-4 text-xs text-gray-700 dark:text-zinc-300 flex-1 overflow-y-auto">
+              
+              {/* SECTION 1: ข้อมูลพื้นฐานเครื่องจักร */}
+              <div className="space-y-3">
+                <div className="flex items-center gap-1.5 pb-1 border-b border-gray-150 dark:border-zinc-700 font-bold text-gray-800 dark:text-zinc-200">
+                  <Tag className="h-3.5 w-3.5 text-blue-500" />
+                  <span>1. ข้อมูลพื้นฐานเครื่องจักร (General Master Info)</span>
                 </div>
 
-                <div className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/80 to-transparent p-3 flex justify-between items-end">
-                  <div className="min-w-0 flex-1">
-                    <span className="font-mono text-[9px] font-bold text-blue-400 block tracking-widest">{m.id}</span>
-                    <h4 className="text-white font-bold font-sans text-xs tracking-tight truncate">{m.name}</h4>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="block font-bold">
+                      รหัสเครื่องจักร <span className="text-red-500">*</span> (Machine ID)
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={machineId}
+                      onChange={(e) => setMachineId(e.target.value.toUpperCase().replace(/\s/g, ''))}
+                      placeholder="เช่น MC-CUT-001"
+                      className="w-full rounded-md border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-2 text-xs font-mono font-bold text-gray-900 dark:text-zinc-100 outline-none focus:ring-1 focus:ring-blue-500"
+                      disabled={!!editingMachine}
+                    />
+                    {!editingMachine && (
+                      <span className="text-[10px] text-gray-400">ต้องไม่ซ้ำกับ Machine ID เดิมในระบบ</span>
+                    )}
                   </div>
-                  <span className="ml-2 bg-zinc-950/80 text-zinc-300 font-mono text-[10px] px-1.5 py-0.5 rounded border border-zinc-700 select-none flex-shrink-0">
-                    S/N: {m.serialNumber}
-                  </span>
+
+                  <div className="space-y-1">
+                    <label className="block font-bold">
+                      ชื่อเครื่องจักรจริง <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="เช่น เครื่องตัดและซอยแผ่นความเร็วสูง"
+                      className="w-full rounded-md border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-2 text-xs text-gray-900 dark:text-zinc-100 outline-none focus:ring-1 focus:ring-blue-500"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="block font-bold">
+                      กลุ่มหมวดหมู่เครื่องจักร <span className="text-red-500">*</span>
+                    </label>
+                    <select
+                      value={typeId}
+                      onChange={(e) => setTypeId(e.target.value)}
+                      className="w-full rounded-md border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-2 font-semibold text-gray-900 dark:text-zinc-100 outline-none focus:ring-1 focus:ring-blue-500"
+                    >
+                      {categoriesList.map(cat => (
+                        <option key={cat.id} value={cat.id}>{cat.name}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="block font-bold">
+                      แผนกเจ้าของดูแล <span className="text-red-500">*</span>
+                    </label>
+                    <select
+                      value={departmentId}
+                      onChange={(e) => setDepartmentId(e.target.value)}
+                      className="w-full rounded-md border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-2 font-semibold text-gray-900 dark:text-zinc-100 outline-none focus:ring-1 focus:ring-blue-500"
+                    >
+                      {departmentsList.map(dept => (
+                        <option key={dept.id} value={dept.id}>{dept.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="block font-bold">สถานที่ติดตั้งจริง / โซนไซต์งาน</label>
+                    <input
+                      type="text"
+                      value={location}
+                      onChange={(e) => setLocation(e.target.value)}
+                      placeholder="เช่น อาคาร 2 ชั้น 1 ฝั่งตะวันออก"
+                      className="w-full rounded-md border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-2 text-xs text-gray-900 dark:text-zinc-100 outline-none focus:ring-1 focus:ring-blue-500"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="block font-bold">
+                      วันที่เริ่มต้นรับความพร้อม <span className="text-red-500">*</span> (Ready Date)
+                    </label>
+                    <input
+                      type="date"
+                      required
+                      value={startDate}
+                      onChange={(e) => setStartDate(e.target.value)}
+                      className="w-full rounded-md border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-2 text-xs font-mono text-gray-900 dark:text-zinc-100 outline-none focus:ring-1 focus:ring-blue-500"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="block font-bold">ยี่ห้อ (Brand)</label>
+                    <input
+                      type="text"
+                      value={brand}
+                      onChange={(e) => setBrand(e.target.value)}
+                      placeholder="Mazak / Siemens / FANUC"
+                      className="w-full rounded-md border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-2 text-xs text-gray-900 dark:text-zinc-100 outline-none"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="block font-bold">รุ่น (Model)</label>
+                    <input
+                      type="text"
+                      value={model}
+                      onChange={(e) => setModel(e.target.value)}
+                      placeholder="Quick Turn 250 / V-Core"
+                      className="w-full rounded-md border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-2 text-xs text-gray-900 dark:text-zinc-100 outline-none"
+                    />
+                  </div>
                 </div>
               </div>
 
-              {/* Sub parameters */}
-              <div className="p-4 space-y-3 text-xs text-gray-600 dark:text-zinc-300 flex-1">
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <span className="text-gray-400 block text-[10px]">แผนกผู้จัดสรร:</span>
-                    <span className="font-semibold block truncate">
-                      {m.departmentId === 'DEP-PRO-A' ? 'ไลน์ A (ขึ้นรูป)' :
-                       m.departmentId === 'DEP-PRO-B' ? 'ไลน์ B (หลอมโลหะ)' :
-                       m.departmentId === 'DEP-PACK' ? 'ฝ่ายบรรจุภัณฑ์' : 'ฝ่ายลาน Utility'}
-                    </span>
-                  </div>
-
-                  <div>
-                    <span className="text-gray-400 block text-[10px]">ที่อยู่พิกัดแผง:</span>
-                    <span className="font-semibold block truncate">{m.location}</span>
-                  </div>
+              {/* SECTION 2: รูปภาพเครื่องจักร (Upload Image) */}
+              <div className="space-y-2.5 border-t pt-3 border-gray-150 dark:border-zinc-700">
+                <div className="flex items-center gap-1.5 font-bold text-gray-800 dark:text-zinc-200">
+                  <ImageIcon className="h-3.5 w-3.5 text-blue-500" />
+                  <span>2. รูปภาพเครื่องจักร (Machine Image Upload)</span>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2 border-t pt-2 border-gray-150 dark:border-zinc-700/60 font-mono text-[10px]">
-                  <div>
-                    <span className="text-gray-400 block font-sans text-[9px]">ยี่ห้อ (Brand):</span>
-                    <span className="font-bold truncate block">{m.brand}</span>
-                  </div>
-                  <div>
-                    <span className="text-gray-400 block font-sans text-[9px]">รุ่น (Model):</span>
-                    <span className="font-bold truncate block">{m.model}</span>
-                  </div>
-                  <div>
-                    <span className="text-gray-400 block font-sans text-[9px]">เริ่มใช้งาน:</span>
-                    <span className="font-semibold truncate block text-gray-500">{m.startDate}</span>
-                  </div>
-                </div>
-
-                {/* Renter information block */}
-                <div className="border-t pt-2 border-gray-150 dark:border-zinc-700/60 text-xs">
-                  {m.currentCustomer ? (
-                    <div className="bg-blue-50/50 dark:bg-blue-950/25 p-2 rounded border border-blue-100/50 dark:border-blue-900/40">
-                      <span className="text-blue-600 dark:text-blue-400 font-extrabold block text-[9px] uppercase tracking-wider">🏢 กำลังถูกเช่าโดยลูกค้า</span>
-                      <div className="font-bold text-gray-800 dark:text-zinc-200 truncate">{m.currentCustomer}</div>
-                      <div className="text-gray-500 dark:text-zinc-400 text-[10px] truncate">📍 ไซต์งาน: {m.currentSite || 'ไม่ระบุไซต์งาน'}</div>
+                <div className="p-3 border border-dashed border-gray-300 dark:border-zinc-700 rounded-lg bg-gray-50/50 dark:bg-zinc-900/30 space-y-3">
+                  {imagePreview ? (
+                    <div className="flex items-center gap-3">
+                      <div className="h-20 w-28 rounded-md overflow-hidden bg-zinc-900 border border-gray-200 dark:border-zinc-700 flex-shrink-0">
+                        <img
+                          src={imagePreview}
+                          alt="Preview"
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      <div className="space-y-1.5 flex-1">
+                        <span className="text-green-600 dark:text-green-400 font-bold flex items-center gap-1 text-[11px]">
+                          <CheckCircle2 className="h-3.5 w-3.5" /> พร้อมใช้งานในระบบ
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => fileInputRef.current?.click()}
+                            className="px-2.5 py-1 bg-gray-200 hover:bg-gray-300 dark:bg-zinc-700 dark:hover:bg-zinc-650 rounded text-[11px] font-bold cursor-pointer"
+                          >
+                            เปลี่ยนรูปภาพ
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleRemoveImage}
+                            className="px-2.5 py-1 bg-red-50 hover:bg-red-100 dark:bg-red-950/40 text-red-600 rounded text-[11px] font-bold cursor-pointer"
+                          >
+                            ลบรูปภาพ
+                          </button>
+                        </div>
+                      </div>
                     </div>
                   ) : (
-                    <div className="bg-gray-50 dark:bg-zinc-900/30 p-2 rounded border border-gray-100 dark:border-zinc-800 text-center text-gray-450 dark:text-zinc-500 italic text-[10px]">
-                      📦 ไม่มีคนเช่า (ใช้ภายในโรงงาน / รอลูกค้า)
+                    <div 
+                      onClick={() => fileInputRef.current?.click()}
+                      className="p-4 text-center cursor-pointer hover:bg-blue-50/50 dark:hover:bg-blue-950/20 rounded-md transition"
+                    >
+                      <Upload className="h-6 w-6 text-blue-500 mx-auto mb-1" />
+                      <p className="font-bold text-gray-700 dark:text-zinc-300">คลิกเพื่อเลือกไฟล์รูปภาพจากเครื่องคอมพิวเตอร์</p>
+                      <p className="text-[10px] text-gray-400">รองรับไฟล์ JPG, PNG, WEBP (ขนาดไม่เกิน 5MB)</p>
                     </div>
+                  )}
+
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/png, image/jpeg, image/jpg, image/webp"
+                    onChange={handleFileChange}
+                    className="hidden"
+                  />
+
+                  {uploadError && (
+                    <p className="text-red-500 font-bold text-[10px] flex items-center gap-1">
+                      <AlertCircle className="h-3 w-3" /> {uploadError}
+                    </p>
                   )}
                 </div>
               </div>
 
-              {/* Card Footer action and admin settings */}
-              <div className="p-3 border-t border-gray-100 dark:border-zinc-700/65 bg-gray-50/50 dark:bg-zinc-800/40 flex justify-between items-center">
-                <span className="text-[10px] text-gray-400 flex items-center gap-1">
-                  <Eye className="h-3.5 w-3.5 text-blue-500" />
-                  กดเพื่อดูหน้างานรายละเอียดเพิ่มเติม
-                </span>
-
-                {(currentUserRole === 'Admin' || currentUserRole === 'Supervisor') && (
-                  <div className="flex gap-1">
-                    <button
-                      onClick={(e) => handleOpenEdit(m, e)}
-                      className="p-1 px-2.5 hover:bg-gray-100 dark:hover:bg-zinc-700 text-blue-500 dark:text-blue-400 rounded text-[11px] font-bold transition cursor-pointer"
-                    >
-                      แก้ไข
-                    </button>
-                    {currentUserRole === 'Admin' && (
-                      <button
-                        onClick={(e) => handleDelete(m.id, m.name, e)}
-                        className="p-1 px-2.5 hover:bg-red-50 dark:hover:bg-red-950/30 text-red-500 dark:text-red-400 rounded text-[11px] font-bold transition cursor-pointer"
-                      >
-                        ลบ
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-       {/* Machine Create / Edit Modal Form */}
-      {showModal && (
-        <div className="fixed inset-0 bg-black/65 flex items-center justify-center p-4 z-50 animate-fade-in font-sans">
-          <div className="bg-white dark:bg-zinc-800 rounded-lg shadow-xl max-w-md w-full border-t-4 border-blue-500 max-h-[90vh] flex flex-col overflow-hidden">
-            <div className="p-4 border-b border-gray-100 dark:border-zinc-700 flex justify-between items-center bg-gray-50 dark:bg-zinc-800/50 font-sans flex-shrink-0">
-              <h4 className="font-bold text-gray-800 dark:text-zinc-100 text-sm">
-                {editingMachine ? `แก้ไขสเป็คเครื่องจักร: ${editingMachine.id}` : 'ลงระวางเครื่องอุตสาหกรรมในสังกัดตัวใหม่'}
-              </h4>
-              <button onClick={() => setShowModal(false)} className="text-gray-400 hover:text-black dark:hover:text-white font-bold text-lg cursor-pointer">×</button>
-            </div>
-
-            <form onSubmit={handleSave} className="p-5 space-y-3.5 text-xs text-gray-700 dark:text-zinc-300 flex-1 overflow-y-auto">
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="block font-bold">รหัสเครื่องจักร * (ID)</label>
-                  <input
-                    type="text"
-                    required
-                    value={machineId}
-                    onChange={(e) => setMachineId(e.target.value.toUpperCase().replace(/\s/g, ''))}
-                    placeholder="เช่น MC-INJ-008"
-                    className="w-full rounded border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 p-2 text-xs"
-                    disabled={!!editingMachine}
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="block font-bold">ชื่อเครื่องจักรจริง *</label>
-                  <input
-                    type="text"
-                    required
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="เช่น แขนหิ้วกลแกนยกแผ่นเหล็ก"
-                    className="w-full rounded border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 p-2 text-xs"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 font-sans">
-                <div className="space-y-1">
-                  <label className="block font-bold">กลุ่มหมวดหมู่เครื่อง</label>
-                  <select
-                    value={typeId}
-                    onChange={(e) => setTypeId(e.target.value)}
-                    className="w-full rounded border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 p-2"
-                  >
-                    <option value="MT-01">เครื่องขึ้นรูปพลาสติก (INJ)</option>
-                    <option value="MT-02">เตาอบ/หลอมอุตสาหกรรม (FRN)</option>
-                    <option value="MT-03">เครื่องบรรจุหีบห่อ (PKG)</option>
-                    <option value="MT-04">ปั๊มลมอัดอากาศ (CMP)</option>
-                    <option value="MT-05">หุ่นยนต์อุตสาหกรรม (ROB)</option>
-                    <option value="MT-06">เครื่องชิลเลอร์ทำความเย็น (CHL)</option>
-                  </select>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="block font-bold">แผนกเจ้าของดูแล</label>
-                  <select
-                    value={departmentId}
-                    onChange={(e) => setDepartmentId(e.target.value)}
-                    className="w-full rounded border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 p-2"
-                  >
-                    <option value="DEP-PRO-A">Line A (แกะแบบและขึ้นรูป)</option>
-                    <option value="DEP-PRO-B">Line B (แปรรูปและหลอม)</option>
-                    <option value="DEP-PACK">ฝ่ายบรรจุภัณฑ์</option>
-                    <option value="DEP-UTIL">ห้องเครื่อง Utility</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="block font-bold">สถานที่ติดตั้งจริง</label>
-                  <input
-                    type="text"
-                    required
-                    value={location}
-                    onChange={(e) => setLocation(e.target.value)}
-                    placeholder="เช่น ตึกคัดแยก ชั้น 2"
-                    className="w-full rounded border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 p-2 text-xs"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="block font-bold">วันที่เริ่มต้นเดินรันความพร้อม</label>
-                  <input
-                    type="date"
-                    required
-                    value={startDate}
-                    onChange={(e) => setStartDate(e.target.value)}
-                    className="w-full rounded border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 p-2 text-xs"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-3 gap-2 font-sans">
-                <div className="space-y-1">
-                  <label className="block font-bold">ยี่ห้อ (Brand)</label>
-                  <input
-                    type="text"
-                    value={brand}
-                    onChange={(e) => setBrand(e.target.value)}
-                    placeholder="Siemens / FANUC"
-                    className="w-full rounded border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 p-2"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="block font-bold">รุ่น (Model)</label>
-                  <input
-                    type="text"
-                    value={model}
-                    onChange={(e) => setModel(e.target.value)}
-                    placeholder="V2-Core-99"
-                    className="w-full rounded border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 p-2"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="block font-bold">ซีเรียล (Serial No.)</label>
-                  <input
-                    type="text"
-                    value={serialNumber}
-                    onChange={(e) => setSerialNumber(e.target.value.toUpperCase())}
-                    placeholder="SN-998822"
-                    className="w-full rounded border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 p-2"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label className="block font-bold">รูปภาพเครื่องจักรอุตสาหกรรม (URL Photo Pathway)</label>
-                <input
-                  type="text"
-                  value={imageUrl}
-                  onChange={(e) => setImageUrl(e.target.value)}
-                  placeholder="ป้อนลิ้งค์ เช่น https://images.unsplash.com/..."
-                  className="w-full rounded border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 p-2 font-mono text-[11px]"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="block font-bold">สถานะขีดความพร้อมปัจจุบัน</label>
+              {/* SECTION 3: สถานะเครื่องจักร */}
+              <div className="space-y-2 border-t pt-3 border-gray-150 dark:border-zinc-700">
+                <label className="block font-bold">3. สถานะขีดความพร้อมปัจจุบัน (Machine Status)</label>
                 <select
                   value={status}
                   onChange={(e) => setStatus(e.target.value as any)}
-                  className="w-full rounded border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 p-2 font-bold"
+                  className="w-full rounded-md border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-2 font-bold text-gray-900 dark:text-zinc-100 outline-none focus:ring-1 focus:ring-blue-500"
                 >
-                  <option value="Operational">🟢 ทำงานปกติ (Operational)</option>
+                  <option value="Operational">🟢 ทำงานปกติ (Operational - พร้อมรันการผลิต)</option>
                   <option value="Repairing">🟡 อยู่ระหว่างซ่อมบำรุง (Repairing)</option>
-                  <option value="Breakdown">🔴 เครื่องขัดข้องชำรุดเสีย (Breakdown)</option>
-                  <option value="Decommissioned">⚪ ปลดระวางจำหน่ายออก (Decommissioned)</option>
+                  <option value="Breakdown">🔴 เครื่องขัดข้องชำรุด (Breakdown)</option>
+                  <option value="Decommissioned">⚪ ปลดระวาง (Decommissioned)</option>
                 </select>
               </div>
 
-              {/* Lease Status details in modal */}
-              <div className="p-3 bg-blue-50/30 dark:bg-blue-950/20 border border-blue-100/50 dark:border-blue-900/30 rounded-lg space-y-2.5">
-                <span className="text-blue-700 dark:text-blue-400 font-bold block text-[10px] uppercase tracking-wider">🏢 รายละเอียดการปล่อยเช่า (Leasing Option)</span>
-                
-                <div className="grid grid-cols-2 gap-3.5">
-                  <div className="space-y-1">
-                    <label className="block font-bold text-gray-600 dark:text-zinc-400">ชื่อลูกค้าปัจจุบันที่เช่า (Customer Name)</label>
-                    <input
-                      type="text"
-                      className="w-full rounded border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 p-1.5 text-xs text-gray-900 dark:text-zinc-100"
-                      value={currentCustomer}
-                      onChange={(e) => setCurrentCustomer(e.target.value)}
-                      placeholder="เช่น บจก. ทีอาร์ซี คอนสตรัคชั่น"
-                    />
+              {/* SECTION 4: รายละเอียดการปล่อยเช่า (LEASING OPTION) */}
+              <div className="p-3.5 bg-blue-50/50 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-900/40 rounded-lg space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Building2 className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                    <span className="font-bold text-gray-900 dark:text-zinc-100 text-xs">
+                      4. รายละเอียดการปล่อยเช่า (LEASING OPTION)
+                    </span>
                   </div>
-                  <div className="space-y-1">
-                    <label className="block font-bold text-gray-600 dark:text-zinc-400">ไซต์งานติดตั้งใช้งาน (Site Location)</label>
+
+                  <label className="flex items-center gap-1.5 cursor-pointer select-none">
                     <input
-                      type="text"
-                      className="w-full rounded border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 p-1.5 text-xs text-gray-900 dark:text-zinc-100"
-                      value={currentSite}
-                      onChange={(e) => setCurrentSite(e.target.value)}
-                      placeholder="เช่น ไคลเอนต์แหลมฉบัง ไลน์ 4"
+                      type="checkbox"
+                      checked={isLeased}
+                      onChange={(e) => setIsLeased(e.target.checked)}
+                      className="h-4 w-4 text-blue-600 rounded cursor-pointer"
                     />
-                  </div>
+                    <span className="font-bold text-blue-700 dark:text-blue-300 text-xs">
+                      เครื่องจักรนี้เป็นเครื่องเช่า
+                    </span>
+                  </label>
                 </div>
 
-                {/* Archive Button helper */}
-                {editingMachine && (currentCustomer || currentSite) && (
-                  <div className="flex justify-end pt-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!currentCustomer) {
-                          alert('กรุณากรอกชื่อลูกค้าปัจจุบันก่อนทำการย้ายเข้าคลังประวัติ!');
-                          return;
-                        }
-                        const confirmArchive = window.confirm(`ย้ายลูกค้า "${currentCustomer}" เข้าประวัติสัญญาเช่าเก่า และเคลียร์ให้เครื่องจักรว่างในระบบ?`);
-                        if (confirmArchive) {
-                          const newHistRecord = {
-                            id: `RT${String(rentalHistory.length + 1).padStart(3, '0')}`,
-                            customerName: currentCustomer,
-                            siteName: currentSite || 'ไม่ได้ระบุพิกัดไซต์งาน',
-                            startDate: startDate,
-                            endDate: new Date().toISOString().slice(0, 10)
-                          };
-                          setRentalHistory(prev => [newHistRecord, ...prev]);
-                          setCurrentCustomer('');
-                          setCurrentSite('');
-                          triggerNotification('ย้ายสัญญาสู่ประวัติแล้ว', 'บันทึกประวัติการส่งคืนเครื่องจักรและถอนใบอนุญาตเดิมสำเร็จ', 'success');
-                        }
-                      }}
-                      className="text-[10px] bg-amber-500 hover:bg-amber-600 text-white font-bold py-1 px-2 rounded cursor-pointer transition flex items-center shadow-sm"
-                    >
-                      📦 ย้ายสัญญานี้เข้าสู่สารบบประวัติการเช่าเก่า (Archive Current to Logs)
-                    </button>
+                {isLeased && (
+                  <div className="grid grid-cols-2 gap-3 pt-1 animate-fade-in">
+                    <div className="space-y-1">
+                      <label className="block font-bold text-gray-700 dark:text-zinc-300">
+                        ชื่อลูกค้าปัจจุบันที่เช่า <span className="text-red-500">*</span> (Customer Name)
+                      </label>
+                      <input
+                        type="text"
+                        required={isLeased}
+                        value={currentCustomer}
+                        onChange={(e) => setCurrentCustomer(e.target.value)}
+                        placeholder="เช่น บริษัท สยามฟู้ดส์ จำกัด"
+                        className="w-full rounded-md border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-2 text-xs text-gray-900 dark:text-zinc-100 outline-none"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="block font-bold text-gray-700 dark:text-zinc-300">
+                        ใช้งานติดตั้งที่ <span className="text-red-500">*</span> (Site Location)
+                      </label>
+                      <input
+                        type="text"
+                        required={isLeased}
+                        value={currentSite}
+                        onChange={(e) => setCurrentSite(e.target.value)}
+                        placeholder="เช่น โรงงาน A นิคมอุตสาหกรรมบางปู"
+                        className="w-full rounded-md border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-2 text-xs text-gray-900 dark:text-zinc-100 outline-none"
+                      />
+                    </div>
                   </div>
                 )}
               </div>
 
-              {/* History list editor */}
-              <div className="space-y-1.5">
-                <span className="text-gray-500 dark:text-zinc-400 font-bold block text-[10px]">📋 คลังประวัติเช่าเก่าทั้งหมด ({rentalHistory.length} สัญญา)</span>
-                
-                {rentalHistory.length > 0 ? (
-                  <div className="border border-gray-200 dark:border-zinc-700 rounded bg-gray-50 dark:bg-zinc-900 divide-y dark:divide-zinc-800 max-h-24 overflow-y-auto">
-                    {rentalHistory.map((hist, idx) => (
-                      <div key={idx} className="p-1 px-2 text-[10.5px] flex justify-between items-center bg-white dark:bg-zinc-800">
-                        <div className="truncate pr-2">
-                          <strong className="text-zinc-700 dark:text-zinc-200">{hist.customerName}</strong>
-                          <span className="text-[9.5px] text-gray-400 block truncate">📍 {hist.siteName}</span>
-                        </div>
-                        <div className="text-[9px] text-gray-500 text-right whitespace-nowrap">
-                          <div>📅 {hist.startDate} ~ {hist.endDate || 'ไม่มีกำหนด'}</div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (window.confirm('ยืนยันความประสงค์ที่จะลบท่อนประวัติสัญญานี้ออกอย่างถาวร?')) {
-                                setRentalHistory(prev => prev.filter((_, i) => i !== idx));
-                              }
-                            }}
-                            className="text-red-500 hover:underline font-bold text-[9px] cursor-pointer"
-                          >
-                            ลบประวัติแถวนี้
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="p-2 text-center bg-gray-50 dark:bg-zinc-900/30 text-gray-400 italic rounded text-[10px]">
-                    ไม่มีบันทึกประวัติการเช่าในอดีต (เช่าครั้งแรก หรือ เป็นเครื่องจักรหมุนเวียนภายในโรงงาน)
-                  </div>
-                )}
-
-                {/* Add dynamic manual history record */}
-                <div className="p-2 border border-dashed border-gray-300 dark:border-zinc-700 rounded bg-gray-50 dark:bg-zinc-900/10 space-y-2 mt-1">
-                  <div className="text-[9.5px] text-zinc-500 font-bold">➕ คีย์เพิ่มข้อมูลสัญญาย้อนหลังโดยตรง (Add Historical Log item):</div>
-                  <div className="grid grid-cols-2 gap-2 text-[10px]">
-                    <input
-                      id="manual-hist-cust"
-                      type="text"
-                      placeholder="ชื่อลูกค้า..."
-                      className="rounded border border-gray-300 dark:border-zinc-700 p-1 px-1.5 bg-white dark:bg-zinc-800 text-gray-900 dark:text-white"
-                    />
-                    <input
-                      id="manual-hist-site"
-                      type="text"
-                      placeholder="ไซต์งานก่อสร้าง..."
-                      className="rounded border border-gray-300 dark:border-zinc-700 p-1 px-1.5 bg-white dark:bg-zinc-800 text-gray-900 dark:text-white"
-                    />
-                    <div className="space-y-0.5">
-                      <span className="text-[8px] text-gray-450 block">เริ่มเช่า:</span>
-                      <input
-                        id="manual-hist-start"
-                        type="date"
-                        defaultValue="2025-01-01"
-                        className="w-full rounded border border-gray-300 dark:border-zinc-700 p-0.5 bg-white dark:bg-zinc-800 text-gray-900 dark:text-white"
-                      />
-                    </div>
-                    <div className="space-y-0.5">
-                      <span className="text-[8px] text-gray-450 block">สิ้นสุดคืนเครื่อง:</span>
-                      <input
-                        id="manual-hist-end"
-                        type="date"
-                        defaultValue="2025-06-30"
-                        className="w-full rounded border border-gray-300 dark:border-zinc-700 p-0.5 bg-white dark:bg-zinc-800 text-gray-900 dark:text-white"
-                      />
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const custInput = document.getElementById('manual-hist-cust') as HTMLInputElement;
-                      const siteInput = document.getElementById('manual-hist-site') as HTMLInputElement;
-                      const startInput = document.getElementById('manual-hist-start') as HTMLInputElement;
-                      const endInput = document.getElementById('manual-hist-end') as HTMLInputElement;
-
-                      if (!custInput?.value || !siteInput?.value) {
-                        alert('ระบุชื่อลูกค้าและไซต์งานในฟิลด์เพิ่มสัญญาย้อนหลังให้ครบก่อนบันทึก!');
-                        return;
-                      }
-
-                      const newRecord = {
-                        id: `RT${String(rentalHistory.length + 1).padStart(3, '0')}`,
-                        customerName: custInput.value,
-                        siteName: siteInput.value,
-                        startDate: startInput.value,
-                        endDate: endInput.value || 'ไม่ระบุ'
-                      };
-
-                      setRentalHistory(prev => [newRecord, ...prev]);
-                      custInput.value = '';
-                      siteInput.value = '';
-                      triggerNotification('เพิ่มประวัติสำเร็จ', 'เพิ่มรายการประวัติลงใบบันทึกเรียบร้อย', 'success');
-                    }}
-                    className="w-full bg-zinc-700 dark:bg-zinc-600 hover:bg-zinc-650 text-white p-1 text-[10px] rounded font-bold cursor-pointer transition"
-                  >
-                    บันทึกประวัติอดีตส่วนนี้เข้าสู่สารบรรณ
-                  </button>
-                </div>
-              </div>
-
-              <div className="pt-4 border-t border-gray-100 dark:border-zinc-700 flex justify-end gap-2.5 font-sans">
+              {/* Modal Actions */}
+              <div className="pt-3 border-t border-gray-200 dark:border-zinc-700 flex justify-end gap-2.5">
                 <button
                   type="button"
                   onClick={() => setShowModal(false)}
-                  className="px-4 py-2 bg-gray-100 dark:bg-zinc-700 hover:bg-gray-200 dark:hover:bg-zinc-650 rounded font-bold cursor-pointer"
+                  className="px-4 py-2 bg-gray-100 dark:bg-zinc-700 hover:bg-gray-200 dark:hover:bg-zinc-650 rounded-md font-bold cursor-pointer"
                 >
                   ยกเลิก
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-blue-500 hover:bg-blue-600 text-white rounded font-bold shadow-sm cursor-pointer"
+                  disabled={isUploading}
+                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-md font-bold shadow-xs cursor-pointer flex items-center gap-1.5"
                 >
-                  ยืนยันบันทึกเครื่อง
+                  <CheckCircle2 className="h-4 w-4" />
+                  <span>บันทึกเครื่องจักร Master Data</span>
                 </button>
               </div>
             </form>
@@ -715,140 +1261,149 @@ export default function MachinesView({
         </div>
       )}
 
-      {/* View Detailed Specs Drawer panel */}
+      {/* ------------------------------------------------------------- */}
+      {/* 5. MACHINE DETAILS SPECS MODAL                                */}
+      {/* ------------------------------------------------------------- */}
       {viewDetailMachine && (
         <div className="fixed inset-0 bg-black/65 flex items-center justify-center p-4 z-50 animate-fade-in font-sans">
-          <div className="bg-white dark:bg-zinc-800 rounded-lg shadow-2xl max-w-lg w-full max-h-[90vh] overflow-hidden border border-gray-100 dark:border-zinc-700 flex flex-col justify-between">
-            <div className="h-48 relative bg-gray-150 flex-shrink-0">
+          <div className="bg-white dark:bg-zinc-800 rounded-xl shadow-2xl max-w-lg w-full max-h-[90vh] overflow-hidden border border-gray-200 dark:border-zinc-700 flex flex-col justify-between">
+            
+            {/* Detail Banner Header */}
+            <div className="h-48 relative bg-gray-100 dark:bg-zinc-900 flex-shrink-0">
               <img
-                src={viewDetailMachine.imageUrl || 'https://images.unsplash.com/photo-1518770660439-4636190af475?w=500'}
+                src={viewDetailMachine.imageUrl || 'https://images.unsplash.com/photo-1581091226825-a6a2a5aee158?w=500'}
                 alt={viewDetailMachine.name}
                 referrerPolicy="no-referrer"
                 className="w-full h-full object-cover"
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent p-5 flex flex-col justify-between">
+              <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-transparent p-5 flex flex-col justify-between">
                 <div className="flex justify-between items-start">
-                  <span className="bg-blue-500 text-white text-[10px] px-2 py-0.5 rounded font-mono font-bold">
-                    ASSET LOGS
+                  <span className="bg-blue-600 text-white text-[10px] px-2.5 py-0.5 rounded font-mono font-bold">
+                    MASTER ASSET: {viewDetailMachine.id}
                   </span>
                   <button
                     onClick={() => setViewDetailMachine(null)}
-                    className="text-white hover:text-red-500 font-bold text-xl drop-shadow-sm cursor-pointer"
+                    className="text-white hover:text-red-400 font-bold text-2xl cursor-pointer p-1"
                   >
                     ×
                   </button>
                 </div>
 
                 <div>
-                  <span className="font-mono text-xs text-blue-400 font-bold block">{viewDetailMachine.id}</span>
-                  <h3 className="text-white font-bold text-base leading-tight font-sans text-shadow">
+                  <span className="bg-white/20 backdrop-blur-xs text-white text-[10px] px-2 py-0.5 rounded font-semibold mb-1 inline-block">
+                    {getCategoryName(viewDetailMachine.typeId)}
+                  </span>
+                  <h3 className="text-white font-bold text-base leading-tight font-sans">
                     {viewDetailMachine.name}
                   </h3>
                 </div>
               </div>
             </div>
 
+            {/* Detail Body */}
             <div className="p-5 text-xs text-gray-700 dark:text-zinc-300 space-y-4 flex-1 overflow-y-auto">
-              <div className="grid grid-cols-2 gap-4 bg-gray-50 dark:bg-zinc-900/50 p-4 rounded-md border border-gray-100 dark:border-zinc-700/60 font-sans">
+              <div className="grid grid-cols-2 gap-3 bg-gray-50 dark:bg-zinc-900/50 p-3.5 rounded-lg border border-gray-150 dark:border-zinc-700">
                 <div>
-                  <span className="text-gray-400 block pb-0.5">แผนกฝ่ายเดินงาน:</span>
-                  <strong className="text-gray-900 dark:text-zinc-100">{viewDetailMachine.departmentId === 'DEP-PRO-A' ? 'Line A' : 'Line B'}</strong>
+                  <span className="text-gray-400 block text-[10.5px]">แผนกเจ้าของดูแล:</span>
+                  <strong className="text-gray-900 dark:text-zinc-100 text-xs">
+                    {getDepartmentName(viewDetailMachine.departmentId)}
+                  </strong>
                 </div>
                 <div>
-                  <span className="text-gray-400 block pb-0.5">สถานที่ติดตั้ง:</span>
-                  <strong className="text-gray-900 dark:text-zinc-100">{viewDetailMachine.location}</strong>
+                  <span className="text-gray-400 block text-[10.5px]">สถานที่ติดตั้ง:</span>
+                  <strong className="text-gray-900 dark:text-zinc-100 text-xs">
+                    {viewDetailMachine.location || 'ไม่ได้ระบุ'}
+                  </strong>
                 </div>
                 <div>
-                  <span className="text-gray-400 block pb-0.5" title="Start Operating Date">เริ่มวันแรก:</span>
-                  <strong className="text-gray-900 dark:text-zinc-100">{viewDetailMachine.startDate}</strong>
+                  <span className="text-gray-400 block text-[10.5px]">วันที่เริ่มต้นรับความพร้อม:</span>
+                  <strong className="text-gray-900 dark:text-zinc-100 font-mono text-xs">
+                    {viewDetailMachine.startDate}
+                  </strong>
                 </div>
                 <div>
-                  <span className="text-gray-400 block pb-0.5">สถานะใบพิกัด:</span>
-                  <span className={`inline-block px-1.5 py-0.5 text-[10px] rounded font-bold ${
-                    viewDetailMachine.status === 'Operational' ? 'bg-green-150 text-green-800' :
-                    viewDetailMachine.status === 'Repairing' ? 'bg-yellow-150 text-yellow-800' :
-                    'bg-red-150 text-red-800'
-                  }`}>
-                    {viewDetailMachine.status}
-                  </span>
-                </div>
-              </div>
-
-              <div className="space-y-1.5 font-mono">
-                <span className="text-gray-400 block font-sans">ขีดจำกัดแบรนด์เกียร์ และใบรับรอง (Manufacturer Spec):</span>
-                <p className="p-3 bg-gray-50 dark:bg-zinc-800 rounded border text-[11px] grid grid-cols-3 gap-2">
-                  <span>ยี่ห้อ: <strong className="text-zinc-800 dark:text-zinc-100">{viewDetailMachine.brand}</strong></span>
-                  <span>รุ่น: <strong className="text-zinc-800 dark:text-zinc-100">{viewDetailMachine.model}</strong></span>
-                  <span>S/N: <strong className="text-zinc-800 dark:text-zinc-100">{viewDetailMachine.serialNumber}</strong></span>
-                </p>
-              </div>
-
-              {/* Rental History Tracking Section */}
-              <div className="space-y-2 border-t pt-3 border-gray-150 dark:border-zinc-700">
-                <span className="text-gray-800 dark:text-zinc-200 font-bold block font-sans text-xs">
-                  📊 ข้อมูลสัญญาและการเช่าเครื่องจักร (Active Lease & Customer History)
-                </span>
-                
-                {/* Current lease */}
-                <div className="p-3 rounded-lg bg-blue-50/75 dark:bg-blue-950/20 border border-blue-100 dark:border-blue-900/50">
-                  <div className="flex justify-between items-center mb-1">
-                    <span className="text-blue-700 dark:text-blue-300 font-bold text-[10px] bg-blue-100 dark:bg-blue-950/65 px-1.5 py-0.5 rounded">
-                      ผู้เช่าปัจจุบัน (Active Lease)
-                    </span>
-                    <span className="text-gray-500 text-[10px]">⏱️ {viewDetailMachine.startDate} ~ ปัจจุบัน</span>
+                  <span className="text-gray-400 block text-[10.5px]">สถานะความพร้อม:</span>
+                  <div className="mt-1">
+                    {getStatusBadge(viewDetailMachine.status)}
                   </div>
-                  {viewDetailMachine.currentCustomer ? (
-                    <div className="space-y-1">
-                      <div className="font-bold text-gray-900 dark:text-white text-xs">{viewDetailMachine.currentCustomer}</div>
-                      <div className="text-gray-600 dark:text-zinc-300 text-[11px]">📍 พิกัดไซต์งานติดตั้ง: {viewDetailMachine.currentSite || 'ไม่ได้ระบุ'}</div>
-                    </div>
-                  ) : (
-                    <span className="text-gray-400 dark:text-zinc-500 italic block text-[11px]">📦 ไม่ถูกปล่อยเช่า (ใช้เพื่อการผลิตในแผนกโรงงาน / ว่างในคลัง)</span>
-                  )}
-                </div>
-
-                {/* Past rental history */}
-                <div className="space-y-1.5">
-                  <span className="text-gray-450 dark:text-zinc-400 font-semibold block text-[10.5px]">
-                    คลังประวัติผู้เช่าก่อนหน้านี้ ({viewDetailMachine.rentalHistory?.length || 0} รายการ)
-                  </span>
-                  
-                  {viewDetailMachine.rentalHistory && viewDetailMachine.rentalHistory.length > 0 ? (
-                    <div className="max-h-36 overflow-y-auto space-y-2 pr-1 divide-y divide-gray-150 dark:divide-zinc-700/60">
-                      {viewDetailMachine.rentalHistory.map((hist, idx) => (
-                        <div key={hist.id || idx} className="pt-2 text-[11px] first:pt-0">
-                          <div className="flex justify-between text-gray-400 text-[9.5px]">
-                            <span className="font-bold text-gray-500 dark:text-zinc-400 bg-gray-100 dark:bg-zinc-700 px-1 rounded">
-                              {hist.id || `RT-${String(idx + 1).padStart(2, '0')}`}
-                            </span>
-                            <span>⏱️ {hist.startDate} ถึง {hist.endDate || 'ไม่มีกำหนด'}</span>
-                          </div>
-                          <div className="font-semibold text-gray-800 dark:text-zinc-200 mt-0.5">{hist.customerName}</div>
-                          <div className="text-gray-500 dark:text-zinc-400 text-[10.5px]">📍 แหล่งไซต์งาน: {hist.siteName}</div>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="p-3 text-center bg-gray-50 dark:bg-zinc-900/30 text-gray-400 dark:text-zinc-500 italic rounded text-[10px]">
-                      ไม่มีบันทึกประวัติการเช่าเก่าในอดีตสำหรับเครื่องจักรนี้
-                    </div>
-                  )}
                 </div>
               </div>
 
-              <div className="border-t pt-2 flex justify-between gap-2 text-[10px] text-zinc-400">
-                <span>อัปเดตสถานะ: เรียลไทม์จำลอง</span>
-                <span>มาตรฐานระบบอุตสาหกรรมเครื่องจักรเช่า MMS ERP</span>
+              {/* Brand & Model */}
+              <div className="p-3 bg-gray-50 dark:bg-zinc-800 rounded-lg border border-gray-200 dark:border-zinc-700 grid grid-cols-2 gap-2 text-xs">
+                <div>
+                  <span className="text-gray-400 block text-[10px]">ยี่ห้อ (Brand):</span>
+                  <strong className="text-gray-800 dark:text-zinc-100">{viewDetailMachine.brand || '-'}</strong>
+                </div>
+                <div>
+                  <span className="text-gray-400 block text-[10px]">รุ่น (Model):</span>
+                  <strong className="text-gray-800 dark:text-zinc-100">{viewDetailMachine.model || '-'}</strong>
+                </div>
+              </div>
+
+              {/* Leasing Details */}
+              <div className="space-y-2 border-t pt-3 border-gray-150 dark:border-zinc-700">
+                <span className="text-gray-900 dark:text-zinc-100 font-bold block text-xs flex items-center gap-1.5">
+                  <Building2 className="h-3.5 w-3.5 text-blue-500" /> ข้อมูลสิทธิ์การถือครองและการเช่า (Leasing Option)
+                </span>
+
+                {viewDetailMachine.isLeased || viewDetailMachine.currentCustomer ? (
+                  <div className="p-3 rounded-lg bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900/50 space-y-1">
+                    <span className="text-blue-700 dark:text-blue-300 font-bold text-[10px] bg-blue-100 dark:bg-blue-900/50 px-2 py-0.5 rounded">
+                      🏢 กำลังปล่อยเช่า (Active Leased)
+                    </span>
+                    <div className="font-bold text-gray-900 dark:text-white text-xs pt-1">
+                      ลูกค้า: {viewDetailMachine.currentCustomer}
+                    </div>
+                    <div className="text-gray-600 dark:text-zinc-300 text-[11px]">
+                      📍 สถานที่ใช้งานติดตั้ง: {viewDetailMachine.currentSite || 'ไม่ได้ระบุ'}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="p-3 rounded-lg bg-gray-50 dark:bg-zinc-900/40 border border-gray-200 dark:border-zinc-800 text-center text-gray-400 dark:text-zinc-500 italic text-[11px]">
+                    📦 ไม่มีสัญญาเช่า (ใช้งานหมุนเวียนภายในโรงงาน)
+                  </div>
+                )}
               </div>
             </div>
 
-            <div className="p-4 bg-gray-50/50 dark:bg-zinc-800/40 border-t border-gray-100 dark:border-zinc-700/60 p-4 flex justify-end gap-2.5">
+            {/* Detail Footer */}
+            <div className="p-4 bg-gray-50 dark:bg-zinc-850 border-t border-gray-200 dark:border-zinc-700 flex justify-between items-center">
+              <div className="flex gap-2">
+                {(currentUserRole === 'Admin' || currentUserRole === 'Supervisor') && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const m = viewDetailMachine;
+                        setViewDetailMachine(null);
+                        handleOpenEdit(m);
+                      }}
+                      className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-md text-xs font-bold cursor-pointer flex items-center gap-1.5 shadow-xs"
+                    >
+                      <Edit className="h-3.5 w-3.5" /> แก้ไขเครื่องจักร
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const m = viewDetailMachine;
+                        setViewDetailMachine(null);
+                        handleOpenDelete(m);
+                      }}
+                      className="px-3 py-1.5 bg-red-50 hover:bg-red-100 dark:bg-red-950/40 text-red-600 dark:text-red-300 rounded-md text-xs font-bold cursor-pointer flex items-center gap-1.5"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" /> ลบ/ปลดระวาง
+                    </button>
+                  </>
+                )}
+              </div>
+
               <button
                 type="button"
                 onClick={() => setViewDetailMachine(null)}
-                className="px-5 py-2 bg-gray-100 dark:bg-zinc-700 hover:bg-gray-200 dark:hover:bg-zinc-600 rounded text-xs font-bold font-sans cursor-pointer"
+                className="px-4 py-1.5 bg-gray-200 dark:bg-zinc-700 hover:bg-gray-300 dark:hover:bg-zinc-600 rounded-md text-xs font-bold cursor-pointer"
               >
-                เสร็จสิ้น/ปิดดู
+                ปิดหน้าต่าง
               </button>
             </div>
           </div>

@@ -7,7 +7,8 @@ import React, { useState, useEffect } from 'react';
 import { 
   User, Machine, RepairRequest, WorkOrder, SparePart, 
   PreventiveMaintenance, MaintenanceSchedule, SpareTransaction, 
-  SystemNotification, AuditLog, UserRole, LINEConfig, EmailConfig
+  SystemNotification, AuditLog, UserRole, LINEConfig, EmailConfig,
+  TelegramConfig, NotificationEventSettings, NotificationLog
 } from './types';
 import {
   INITIAL_USERS, DEPARTMENTS, INITIAL_MACHINES, INITIAL_SPARE_PARTS,
@@ -29,9 +30,21 @@ import UsersView from './components/UsersView';
 import NotificationsSettingsView from './components/NotificationsSettingsView';
 import SqlSchemaView from './components/SqlSchemaView';
 import { sendLineAlert } from './lib/lineNotification';
+import { dispatchCMMSNotification, CMMSNotificationEvent } from './lib/notificationService';
+import { TelegramNotificationData } from './lib/telegramNotification';
 
 import { Shield, Eye, EyeOff, KeyRound, Hammer, HelpCircle } from 'lucide-react';
 import { seedDatabaseIfEmpty, loadCollection, saveDocument } from './lib/firebase';
+import { 
+  saveMachineToSupabase, 
+  saveRepairRequestToSupabase, 
+  saveWorkOrderToSupabase, 
+  saveSparePartToSupabase, 
+  pullAllFromSupabase,
+  setupSupabaseRealtime,
+  pushAllToSupabase,
+  supabase
+} from './lib/supabaseClient';
 
 export default function App() {
   // Global States
@@ -46,56 +59,79 @@ export default function App() {
   const [notifications, setNotifications] = useState<SystemNotification[]>(INITIAL_NOTIFICATIONS);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>(INITIAL_AUDIT_LOGS);
 
-  // Loading indicator for Firebase Initialization
-  const [loadingFirebase, setLoadingFirebase] = useState(true);
-
-  // Initialize and Sync Firebase
-  useEffect(() => {
-    async function initFirebase() {
-      try {
-        console.log('[Firebase] Initializing and checking seeding...');
-        await seedDatabaseIfEmpty();
-
-        console.log('[Firebase] Fetching data from Firestore...');
-        const [
-          dbUsers, dbMachines, dbRepair, dbWorkOrders, 
-          dbParts, dbPmPlans, dbPmScheds, dbTrans, 
-          dbNotifications, dbLogs
-        ] = await Promise.all([
-          loadCollection<User>('users'),
-          loadCollection<Machine>('machines'),
-          loadCollection<RepairRequest>('repair_requests'),
-          loadCollection<WorkOrder>('work_orders'),
-          loadCollection<SparePart>('parts'),
-          loadCollection<PreventiveMaintenance>('pm_plans'),
-          loadCollection<MaintenanceSchedule>('pm_schedules'),
-          loadCollection<SpareTransaction>('spare_transactions'),
-          loadCollection<SystemNotification>('notifications'),
-          loadCollection<AuditLog>('audit_logs')
-        ]);
-
-        if (dbUsers.length > 0) setUsers(dbUsers);
-        if (dbMachines.length > 0) setMachines(dbMachines);
-        if (dbRepair.length > 0) setRepairRequests(dbRepair);
-        if (dbWorkOrders.length > 0) setWorkOrders(dbWorkOrders);
-        if (dbParts.length > 0) setSpareParts(dbParts);
-        if (dbPmPlans.length > 0) setPmPlans(dbPmPlans);
-        if (dbPmScheds.length > 0) setPmSchedules(dbPmScheds);
-        if (dbTrans.length > 0) setTransactions(dbTrans);
-        if (dbNotifications.length > 0) setNotifications(dbNotifications);
-        if (dbLogs.length > 0) setAuditLogs(dbLogs);
-
-        console.log('[Firebase] Loaded and synced successfully.');
-      } catch (err) {
-        console.error('[Firebase] Init failed, running on in-memory mock storage fallback:', err);
-      } finally {
-        setLoadingFirebase(false);
+  // Initialize and Sync Supabase & Firebase in background
+  const refreshAllData = async () => {
+    try {
+      // 1. Try pulling directly from Supabase PostgreSQL
+      console.log('[Supabase] Checking for live data from PostgreSQL...');
+      const supaRes = await pullAllFromSupabase();
+      if (supaRes.hasData && supaRes.data) {
+        if (supaRes.data.machines && supaRes.data.machines.length > 0) setMachines(supaRes.data.machines);
+        if (supaRes.data.repairRequests && supaRes.data.repairRequests.length > 0) setRepairRequests(supaRes.data.repairRequests);
+        if (supaRes.data.workOrders && supaRes.data.workOrders.length > 0) setWorkOrders(supaRes.data.workOrders);
+        if (supaRes.data.spareParts && supaRes.data.spareParts.length > 0) setSpareParts(supaRes.data.spareParts);
+        if (supaRes.data.users && supaRes.data.users.length > 0) setUsers(supaRes.data.users);
+        if (supaRes.data.pmPlans && supaRes.data.pmPlans.length > 0) setPmPlans(supaRes.data.pmPlans);
+        console.log('[Supabase] Successfully loaded live data from PostgreSQL tables');
+        return;
       }
+    } catch (supaErr) {
+      console.warn('[Supabase] Pull attempt fallback:', supaErr);
     }
-    initFirebase();
+
+    try {
+      console.log('[Firebase] Initializing and checking Firestore...');
+      await seedDatabaseIfEmpty();
+
+      const [
+        dbUsers, dbMachines, dbRepair, dbWorkOrders, 
+        dbParts, dbPmPlans, dbPmScheds, dbTrans, 
+        dbNotifications, dbLogs
+      ] = await Promise.all([
+        loadCollection<User>('users'),
+        loadCollection<Machine>('machines'),
+        loadCollection<RepairRequest>('repair_requests'),
+        loadCollection<WorkOrder>('work_orders'),
+        loadCollection<SparePart>('parts'),
+        loadCollection<PreventiveMaintenance>('pm_plans'),
+        loadCollection<MaintenanceSchedule>('pm_schedules'),
+        loadCollection<SpareTransaction>('spare_transactions'),
+        loadCollection<SystemNotification>('notifications'),
+        loadCollection<AuditLog>('audit_logs')
+      ]);
+
+      if (dbUsers.length > 0) setUsers(dbUsers);
+      if (dbMachines.length > 0) setMachines(dbMachines);
+      if (dbRepair.length > 0) setRepairRequests(dbRepair);
+      if (dbWorkOrders.length > 0) setWorkOrders(dbWorkOrders);
+      if (dbParts.length > 0) setSpareParts(dbParts);
+      if (dbPmPlans.length > 0) setPmPlans(dbPmPlans);
+      if (dbPmScheds.length > 0) setPmSchedules(dbPmScheds);
+      if (dbTrans.length > 0) setTransactions(dbTrans);
+      if (dbNotifications.length > 0) setNotifications(dbNotifications);
+      if (dbLogs.length > 0) setAuditLogs(dbLogs);
+
+      console.log('[Storage] Loaded and synced successfully.');
+    } catch (err) {
+      console.error('[Storage] Init failed:', err);
+    }
+  };
+
+  useEffect(() => {
+    refreshAllData();
+
+    // Listen to real-time changes from Supabase tables
+    const cleanupRealtime = setupSupabaseRealtime((payload) => {
+      console.log('[Supabase Realtime Event]', payload.eventType, payload.table);
+      refreshAllData();
+    });
+
+    return () => {
+      cleanupRealtime();
+    };
   }, []);
 
-  // Sync state wrappers to Firestore in the background
+  // Sync state wrappers to Supabase and Firestore in the background
   const handleSetUsers = (updater: React.SetStateAction<User[]>) => {
     setUsers((prev) => {
       const next = typeof updater === 'function' ? updater(prev) : updater;
@@ -118,6 +154,7 @@ export default function App() {
         const old = prevMap.get(m.id);
         if (!old || JSON.stringify(old) !== JSON.stringify(m)) {
           saveDocument('machines', m).catch(console.error);
+          saveMachineToSupabase(m).catch(console.error);
         }
       });
       return next;
@@ -132,6 +169,7 @@ export default function App() {
         const old = prevMap.get(r.id);
         if (!old || JSON.stringify(old) !== JSON.stringify(r)) {
           saveDocument('repair_requests', r).catch(console.error);
+          saveRepairRequestToSupabase(r).catch(console.error);
         }
       });
       return next;
@@ -146,6 +184,7 @@ export default function App() {
         const old = prevMap.get(w.id);
         if (!old || JSON.stringify(old) !== JSON.stringify(w)) {
           saveDocument('work_orders', w).catch(console.error);
+          saveWorkOrderToSupabase(w).catch(console.error);
         }
       });
       return next;
@@ -160,6 +199,7 @@ export default function App() {
         const old = prevMap.get(s.id);
         if (!old || JSON.stringify(old) !== JSON.stringify(s)) {
           saveDocument('parts', s).catch(console.error);
+          saveSparePartToSupabase(s).catch(console.error);
         }
       });
       return next;
@@ -280,6 +320,48 @@ export default function App() {
   };
 
   // Shared notification configuration states
+  const [telegramConfig, setTelegramConfig] = useState<TelegramConfig>(() => {
+    const saved = localStorage.getItem('cmms_telegram_config');
+    if (saved) {
+      try { return JSON.parse(saved); } catch (e) { }
+    }
+    return {
+      isEnabled: true,
+      botToken: '',
+      chatId: '',
+      groupName: 'กลุ่มแจ้งเตือนซ่อมบำรุง CMMS',
+      threadId: '',
+      parseMode: 'HTML',
+      retryAttempts: 3,
+      rateLimitDelay: 400
+    };
+  });
+
+  const [eventSettings, setEventSettings] = useState<NotificationEventSettings>(() => {
+    const saved = localStorage.getItem('cmms_event_settings');
+    if (saved) {
+      try { return JSON.parse(saved); } catch (e) { }
+    }
+    return {
+      onWorkOrderCreated: true,
+      onTechnicianAssigned: true,
+      onStatusChanged: true,
+      onCommentAdded: true,
+      onPhotoAdded: true,
+      onWorkOrderClosed: true,
+      onPmDone: true,
+      onBreakdownCritical: true
+    };
+  });
+
+  const [notificationLogs, setNotificationLogs] = useState<NotificationLog[]>(() => {
+    const saved = localStorage.getItem('cmms_notification_logs');
+    if (saved) {
+      try { return JSON.parse(saved); } catch (e) { }
+    }
+    return [];
+  });
+
   const [lineConfig, setLineConfig] = useState<LINEConfig>({
     isEnabled: true,
     token: 'LN_MMS_DEV_TOKEN_2026_X',
@@ -288,13 +370,59 @@ export default function App() {
     channelAccessToken: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJsaW5lIiwiZXhwIjoxNzgxNTUwMjAwfQ.example_token_mms',
     toUserIdOrGroupId: 'C8a9d18080c3b035fd771234abcd5678'
   });
-  const [emailConfig, setEmailConfig] = useState({
+
+  const [emailConfig, setEmailConfig] = useState<EmailConfig>({
     isEnabled: false,
     smtpServer: 'smtp.mms-smartfactory.co.th',
     smtpPort: 587,
     senderEmail: 'mms-alert@mms-smartfactory.co.th',
     recipientEmails: 'eng-lead@mms-smartfactory.co.th, plant-manager@mms-smartfactory.co.th'
   });
+
+  // Sync configs to LocalStorage
+  useEffect(() => {
+    try {
+      localStorage.setItem('cmms_telegram_config', JSON.stringify(telegramConfig));
+    } catch (e) {}
+  }, [telegramConfig]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('cmms_event_settings', JSON.stringify(eventSettings));
+    } catch (e) {}
+  }, [eventSettings]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('cmms_notification_logs', JSON.stringify(notificationLogs));
+    } catch (e) {}
+  }, [notificationLogs]);
+
+  // Unified Multi-Channel Dispatcher
+  const dispatchNotification = async (
+    eventType: CMMSNotificationEvent,
+    data: TelegramNotificationData
+  ) => {
+    try {
+      const res = await dispatchCMMSNotification(
+        eventType,
+        data,
+        {
+          telegramConfig,
+          lineConfig,
+          emailConfig,
+          eventSettings,
+          addNotificationLog: (log) => {
+            setNotificationLogs(prev => [log, ...prev].slice(0, 100));
+          },
+          triggerSystemNotification: triggerNotification
+        }
+      );
+      return res;
+    } catch (err) {
+      console.error('[DispatchNotification Error]', err);
+    }
+  };
 
   // Hot linking selection
   const [autoSelectRequestId, setAutoSelectRequestId] = useState<string | undefined>(undefined);
@@ -387,34 +515,6 @@ export default function App() {
     setCurrentUser(null);
     setUsernameInput('');
   };
-
-  if (loadingFirebase) {
-    return (
-      <div className="min-h-screen bg-slate-950 text-emerald-400 flex flex-col justify-center items-center p-6 font-mono select-none">
-        <div className="w-full max-w-sm bg-zinc-900 border border-emerald-500/30 rounded-lg p-6 shadow-[0_0_50px_rgba(16,185,129,0.1)] space-y-4">
-          <div className="flex items-center gap-3 border-b border-emerald-500/20 pb-3">
-            <span className="h-2 w-2 rounded-full bg-emerald-500 animate-ping"></span>
-            <span className="font-sans font-black tracking-wider text-white text-[10px] bg-emerald-600 px-2 py-0.5 rounded">IDEVA-OS GATEWAY</span>
-            <span className="text-emerald-500/60 text-[9px] ml-auto">EST. 2026</span>
-          </div>
-          <div className="space-y-1 text-[11px]">
-            <p className="text-white font-bold animate-pulse">ideva-os-cmms Terminal Booting...</p>
-            <p className="text-emerald-500/80">Connecting cloud core: <span className="text-blue-400">ideva-os-cmms</span></p>
-            <p className="text-emerald-500/80">Firestore DB: <span className="text-orange-400">ai-studio-maintenancemanag...</span></p>
-            <p className="text-emerald-500/50">Status: BINDING ENCRYPTION KEY... SUCCESS</p>
-            <p className="text-emerald-500/50">Loading dataset collections: [users, machines, repair, pm, parts]</p>
-          </div>
-          <div className="h-1 bg-zinc-800 rounded-full overflow-hidden relative">
-            <div className="h-full bg-emerald-500 rounded-full w-2/3 animate-pulse"></div>
-          </div>
-          <div className="flex justify-between items-center text-[9px] text-emerald-500/60 pt-1">
-            <span>SYS STATUS: SECURED</span>
-            <span className="animate-pulse">BOOTING INTEGRATION...</span>
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className={isDarkMode ? 'dark' : ''}>
@@ -666,7 +766,7 @@ export default function App() {
             </div>
           )}
 
-          <span className="text-[10.2px] text-zinc-500 mt-4">ideva-os-cmms Plant Gate Terminal. Standard Operating System 2026.</span>
+          <span className="text-[10.2px] text-zinc-500 mt-4">ideva-os-cmms Maintenance Management System 2026.</span>
         </div>
       ) : (
         
@@ -694,6 +794,7 @@ export default function App() {
               onNavigateToView={setCurrentView}
               triggerNotification={triggerNotification}
               onNavigateToWorkOrderWithReq={handleNavigateToWorkOrderWithReq}
+              onRefreshData={refreshAllData}
             />
           )}
 
@@ -712,11 +813,13 @@ export default function App() {
               requests={repairRequests}
               setRequests={handleSetRepairRequests}
               machines={machines}
+              users={users}
               currentUserRole={currentUser.role}
               currentUserName={currentUser.name}
               addAuditLog={addAuditLog}
               triggerNotification={triggerNotification}
               triggerLineAlert={triggerLineAlert}
+              onDispatchNotification={dispatchNotification}
               onNavigateToWorkOrderWithReq={handleNavigateToWorkOrderWithReq}
             />
           )}
@@ -734,6 +837,7 @@ export default function App() {
               addAuditLog={addAuditLog}
               triggerNotification={triggerNotification}
               triggerLineAlert={triggerLineAlert}
+              onDispatchNotification={dispatchNotification}
               currentUserRole={currentUser.role}
               currentUserName={currentUser.name}
               autoSelectRequestId={autoSelectRequestId}
@@ -767,6 +871,7 @@ export default function App() {
               addAuditLog={addAuditLog}
               triggerNotification={triggerNotification}
               triggerLineAlert={triggerLineAlert}
+              onDispatchNotification={dispatchNotification}
             />
           )}
 
@@ -792,17 +897,23 @@ export default function App() {
 
           {currentView === 'notifications' && (
             <NotificationsSettingsView
+              telegramConfig={telegramConfig}
+              setTelegramConfig={setTelegramConfig}
               lineConfig={lineConfig}
               setLineConfig={setLineConfig}
               emailConfig={emailConfig}
               setEmailConfig={setEmailConfig}
+              eventSettings={eventSettings}
+              setEventSettings={setEventSettings}
+              notificationLogs={notificationLogs}
+              setNotificationLogs={setNotificationLogs}
               triggerNotification={triggerNotification}
               addAuditLog={addAuditLog}
             />
           )}
 
           {currentView === 'schema' && (
-            <SqlSchemaView />
+            <SqlSchemaView onDataSynced={refreshAllData} />
           )}
 
         </AdminLTELayout>

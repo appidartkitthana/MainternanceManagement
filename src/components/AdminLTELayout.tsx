@@ -47,7 +47,7 @@ export default function AdminLTELayout({
     { id: 'pm', label: 'แผนบำรุงเชิงป้องกัน (PM)', icon: CalendarCheck, minRole: 'User' },
     { id: 'reports', label: 'สถิติ MTTR / MTBF', icon: FileSpreadsheet, minRole: 'User' },
     { id: 'users', label: 'ช่างซ่อม & บัญชีผู้ใช้', icon: User, minRole: 'Admin' },
-    { id: 'notifications', label: 'ตั้งค่า LINE & SMTP', icon: Bell, minRole: 'Supervisor' },
+    { id: 'notifications', label: 'แจ้งเตือน Telegram / LINE', icon: Bell, minRole: 'Supervisor' },
     { id: 'schema', label: 'ERD / SQL Engine', icon: Database, minRole: 'User' }
   ];
 
@@ -210,7 +210,7 @@ export default function AdminLTELayout({
             {!sidebarCollapsed && (
               <div className="text-left leading-tight">
                 <span className="font-bold text-zinc-100 block lowercase text-[13px]">ideva-os-cmms</span>
-                <span className="text-[9.5px] text-zinc-400 block tracking-widest uppercase">Plant Gateway v1.2</span>
+                <span className="text-[9.5px] text-zinc-400 block tracking-widest uppercase">CMMS Platform v1.2</span>
               </div>
             )}
           </div>

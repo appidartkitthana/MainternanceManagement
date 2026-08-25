@@ -4,18 +4,19 @@ import {
   collection, 
   getDocs, 
   setDoc, 
+  deleteDoc,
   doc, 
   writeBatch,
   query,
   limit
 } from 'firebase/firestore';
 import { 
-  User, Machine, RepairRequest, WorkOrder, SparePart, 
+  User, Machine, MachineType, Department, RepairRequest, WorkOrder, SparePart, 
   PreventiveMaintenance, MaintenanceSchedule, SpareTransaction, 
   SystemNotification, AuditLog 
 } from '../types';
 import {
-  INITIAL_USERS, INITIAL_MACHINES, INITIAL_SPARE_PARTS,
+  INITIAL_USERS, MACHINE_CATEGORIES, DEPARTMENTS, INITIAL_MACHINES, INITIAL_SPARE_PARTS,
   INITIAL_REPAIR_REQUESTS, INITIAL_WORK_ORDERS, INITIAL_PREVENTIVE_MAINTENANCE,
   INITIAL_MAINTENANCE_SCHEDULE, INITIAL_SPARE_TRANSACTIONS,
   INITIAL_NOTIFICATIONS, INITIAL_AUDIT_LOGS
@@ -52,6 +53,32 @@ export async function seedDatabaseIfEmpty() {
       const batch = writeBatch(db);
       INITIAL_USERS.forEach((item) => {
         const ref = doc(usersCol, item.id);
+        batch.set(ref, item);
+      });
+      await batch.commit();
+    }
+
+    // Check categories
+    const catCol = collection(db, 'categories');
+    const catSnap = await getDocs(query(catCol, limit(1)));
+    if (catSnap.empty) {
+      console.log('[Firebase] Seeding categories...');
+      const batch = writeBatch(db);
+      MACHINE_CATEGORIES.forEach((item) => {
+        const ref = doc(catCol, item.id);
+        batch.set(ref, item);
+      });
+      await batch.commit();
+    }
+
+    // Check departments
+    const deptCol = collection(db, 'departments');
+    const deptSnap = await getDocs(query(deptCol, limit(1)));
+    if (deptSnap.empty) {
+      console.log('[Firebase] Seeding departments...');
+      const batch = writeBatch(db);
+      DEPARTMENTS.forEach((item) => {
+        const ref = doc(deptCol, item.id);
         batch.set(ref, item);
       });
       await batch.commit();
@@ -181,6 +208,29 @@ export async function seedDatabaseIfEmpty() {
 }
 
 /**
+ * Firestore Helper to recursively sanitize objects and eliminate `undefined` fields,
+ * which Firestore setDoc rejects with "Unsupported field value: undefined".
+ */
+export function cleanFirestoreData<T>(data: T): T {
+  if (data === null || data === undefined) {
+    return null as any;
+  }
+  if (Array.isArray(data)) {
+    return data.map((item) => cleanFirestoreData(item)) as any;
+  }
+  if (typeof data === 'object' && !(data instanceof Date)) {
+    const cleaned: Record<string, any> = {};
+    for (const [key, val] of Object.entries(data)) {
+      if (val !== undefined) {
+        cleaned[key] = cleanFirestoreData(val);
+      }
+    }
+    return cleaned as any;
+  }
+  return data;
+}
+
+/**
  * Firestore Helper to load a full collection
  */
 export async function loadCollection<T>(collectionName: string): Promise<T[]> {
@@ -204,9 +254,23 @@ export async function loadCollection<T>(collectionName: string): Promise<T[]> {
 export async function saveDocument<T extends { id: string }>(collectionName: string, item: T): Promise<void> {
   try {
     const docRef = doc(db, collectionName, item.id);
-    await setDoc(docRef, item);
+    const sanitized = cleanFirestoreData(item);
+    await setDoc(docRef, sanitized);
   } catch (err) {
     console.error(`[Firebase] Failed to save document to ${collectionName} with ID ${item.id}:`, err);
+    throw err;
+  }
+}
+
+/**
+ * Firestore Helper to delete an individual document
+ */
+export async function deleteDocument(collectionName: string, id: string): Promise<void> {
+  try {
+    const docRef = doc(db, collectionName, id);
+    await deleteDoc(docRef);
+  } catch (err) {
+    console.error(`[Firebase] Failed to delete document from ${collectionName} with ID ${id}:`, err);
     throw err;
   }
 }

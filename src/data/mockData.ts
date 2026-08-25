@@ -6,6 +6,7 @@
 import { 
   User, 
   Department, 
+  MachineType,
   Machine, 
   RepairRequest, 
   WorkOrder, 
@@ -56,62 +57,141 @@ export const INITIAL_USERS: User[] = [
   }
 ];
 
+export const MACHINE_CATEGORIES: MachineType[] = [
+  { id: "MT-01", name: "เครื่องผลิต/ตัด", code: "CUT" },
+  { id: "MT-02", name: "เครื่องซีล", code: "SEAL" },
+  { id: "MT-03", name: "เครื่องผสม/ปั่น", code: "MIX" },
+  { id: "MT-04", name: "เครื่องพิมพ์พื้นที่", code: "PRN" },
+  { id: "MT-05", name: "ระบบผสม/ปั๊ม", code: "PUMP" },
+  { id: "MT-06", name: "เครื่องบรรจุ", code: "FILL" },
+  { id: "MT-07", name: "เครื่องปอก/ทำความสะอาด", code: "CLN" },
+  { id: "MT-08", name: "เครื่องตรวจวัด/QC", code: "QC" },
+  { id: "MT-09", name: "เครื่องให้ความร้อน", code: "HEAT" },
+  { id: "MT-10", name: "เครื่องติดฉลาก", code: "LBL" },
+  { id: "MT-11", name: "เครื่องขึ้นรูป/ปั๊ม", code: "MOLD" }
+];
+
 export const DEPARTMENTS: Department[] = [
-  { id: "DEP-01", name: "แผนกผลิตปั๊มและวิศวกรรม", code: "ENG" },
-  { id: "DEP-02", name: "แผนกควบคุมคุณภาพและทดสอบ", code: "QC" },
-  { id: "DEP-03", name: "แผนกประกอบชิ้นส่วนอัตโนมัติ", code: "ASSY" },
-  { id: "DEP-04", name: "ฝ่ายซ่อมบำรุงเทคนิคอาคาร", code: "MAINT" }
+  { id: "DEP-01", name: "ฝ่ายห้องบรรจุ", code: "PACK-ROOM" },
+  { id: "DEP-02", name: "ฝ่ายห้องผสม", code: "MIX-ROOM" },
+  { id: "DEP-03", name: "ฝ่ายห้องแพ็ค", code: "BOX-ROOM" },
+  { id: "DEP-04", name: "ฝ่ายห้องแช่แข็ง", code: "COLD-ROOM" },
+  { id: "DEP-05", name: "ฝ่ายห้องแป้ง", code: "FLOUR-ROOM" },
+  { id: "DEP-06", name: "ฝ่ายห้องอาหารเสริม", code: "SUPP-ROOM" },
+  { id: "DEP-07", name: "ฝ่ายช่าง", code: "TECH-DEPT" },
+  { id: "DEP-08", name: "ฝ่าย Utility & สาธารณูปโภค", code: "UTIL" },
+  { id: "DEP-PRO-A", name: "Line A (แกะแบบและขึ้นรูป)", code: "LINE-A" },
+  { id: "DEP-PRO-B", name: "Line B (แปรรูปและหลอม)", code: "LINE-B" }
 ];
 
 export const INITIAL_MACHINES: Machine[] = [
   {
-    id: "MC-001",
-    name: "เครื่องกลึง CNC Lathe A3",
+    id: "MC-CUT-001",
+    name: "เครื่องตัดและซอยแผ่นความเร็วสูง CNC",
     typeId: "MT-01",
+    categoryName: "เครื่องผลิต/ตัด",
     departmentId: "DEP-01",
-    location: "Factory Zone C, Line 4",
+    departmentName: "ฝ่ายห้องบรรจุ",
+    location: "อาคาร 2 ชั้น 1 ฝั่งตะวันออก",
     brand: "Mazak",
     model: "Quick Turn 250",
-    serialNumber: "QT-88129-2025",
     startDate: "2025-01-10",
     imageUrl: "https://images.unsplash.com/photo-1581091226825-a6a2a5aee158?w=500&auto=format&fit=crop&q=60",
     status: "Operational",
-    currentCustomer: "Toyota Motor Thailand",
-    currentSite: "Samrong Plant",
+    isActive: true,
+    isLeased: true,
+    currentCustomer: "บริษัท ทีอาร์ซี คอนสตรัคชั่น จำกัด",
+    currentSite: "นิคมอุตสาหกรรมบางปู แพลนต์ 2",
     rentalHistory: [
       {
         id: "REN-001",
-        customerName: "Toyota Motor Thailand",
-        siteName: "Samrong Plant",
+        customerName: "บริษัท ทีอาร์ซี คอนสตรัคชั่น จำกัด",
+        siteName: "นิคมอุตสาหกรรมบางปู แพลนต์ 2",
         startDate: "2025-02-01"
       }
     ]
   },
   {
-    id: "MC-002",
-    name: "เครื่องปั๊มขึ้นรูปไฮดรอลิก 500 ตัน",
+    id: "MC-SEAL-002",
+    name: "เครื่องซีลสุญญากาศอุตสาหกรรมแบบต่อเนื่อง",
     typeId: "MT-02",
-    departmentId: "DEP-01",
-    location: "Factory Zone A, Line 1",
-    brand: "AIDA",
-    model: "DSF-N2-5000",
-    serialNumber: "AD-9102-2024",
+    categoryName: "เครื่องซีล",
+    departmentId: "DEP-03",
+    departmentName: "ฝ่ายห้องแพ็ค",
+    location: "ห้องบรรจุปลอดเชื้อ อาคาร 1",
+    brand: "Multivac",
+    model: "C-500",
     startDate: "2024-03-15",
     imageUrl: "https://images.unsplash.com/photo-1504307651254-35680f356dfd?w=500&auto=format&fit=crop&q=60",
-    status: "Operational"
+    status: "Operational",
+    isActive: true,
+    isLeased: false
   },
   {
-    id: "MC-003",
-    name: "หุ่นยนต์เชื่อมประกอบอาร์กอัตโนมัติ ABB",
+    id: "MC-MIX-003",
+    name: "เครื่องผสมและปั่นสารละลาย 1,000 ลิตร",
     typeId: "MT-03",
-    departmentId: "DEP-03",
-    location: "Robot Cell 12",
-    brand: "ABB",
-    model: "IRB 2600",
-    serialNumber: "ABB-RB-5561",
+    categoryName: "เครื่องผสม/ปั่น",
+    departmentId: "DEP-02",
+    departmentName: "ฝ่ายห้องผสม",
+    location: "ห้องผสมหลัก แท่น B3",
+    brand: "Silverson",
+    model: "L5M-A",
     startDate: "2024-11-20",
     imageUrl: "https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=500&auto=format&fit=crop&q=60",
-    status: "Operational"
+    status: "Operational",
+    isActive: true,
+    isLeased: false
+  },
+  {
+    id: "MC-FILL-004",
+    name: "เครื่องบรรจุของเหลวอัตโนมัติ 8 หัวจ่าย",
+    typeId: "MT-06",
+    categoryName: "เครื่องบรรจุ",
+    departmentId: "DEP-01",
+    departmentName: "ฝ่ายห้องบรรจุ",
+    location: "ไลน์บรรจุ 1 อาคารกลาง",
+    brand: "Tetra Pak",
+    model: "TF-800",
+    startDate: "2025-02-14",
+    imageUrl: "https://images.unsplash.com/photo-1563986768609-322da13575f3?w=500&auto=format&fit=crop&q=60",
+    status: "Operational",
+    isActive: true,
+    isLeased: true,
+    currentCustomer: "บริษัท สยามฟู้ดส์แอนด์เบฟเวอเรจ จำกัด",
+    currentSite: "โรงงานแหลมฉบัง ไลน์ 3"
+  },
+  {
+    id: "MC-HEAT-005",
+    name: "เตาอบลมร้อนอุตสาหกรรมสายพานลำเลียง",
+    typeId: "MT-09",
+    categoryName: "เครื่องให้ความร้อน",
+    departmentId: "DEP-05",
+    departmentName: "ฝ่ายห้องแป้ง",
+    location: "โซนเตาอบ อาคาร 3",
+    brand: "Miwe",
+    model: "Roll-in 2024",
+    startDate: "2024-08-01",
+    imageUrl: "https://images.unsplash.com/photo-1581092335397-9583fe92d232?w=500&auto=format&fit=crop&q=60",
+    status: "Operational",
+    isActive: true,
+    isLeased: false
+  },
+  {
+    id: "MC-MOLD-006",
+    name: "เครื่องปั๊มขึ้นรูปไฮดรอลิก 500 ตัน",
+    typeId: "MT-11",
+    categoryName: "เครื่องขึ้นรูป/ปั๊ม",
+    departmentId: "DEP-PRO-A",
+    departmentName: "Line A (แกะแบบและขึ้นรูป)",
+    location: "แท่นหลอมขึ้นรูป A1",
+    brand: "AIDA",
+    model: "DSF-N2-5000",
+    startDate: "2024-05-12",
+    imageUrl: "https://images.unsplash.com/photo-1581092580497-e0d23cbdf1dc?w=500&auto=format&fit=crop&q=60",
+    status: "Operational",
+    isActive: true,
+    isLeased: false
   }
 ];
 
@@ -161,10 +241,12 @@ export const INITIAL_REPAIR_REQUESTS: RepairRequest[] = [
     requestTime: "09:30",
     requesterName: "มานะ กล้าหาญ",
     departmentId: "DEP-01",
-    machineId: "MC-001",
+    machineId: "MC-CUT-001",
     symptom: "แกนหมุนหลักมีเสียงดังสั่นสะเทือนขณะทำความเร็วรอบเกิน 1500 RPM และพบความร้อนสะสมบริเวณมอเตอร์",
     priority: "High",
     status: "เสร็จสิ้น",
+    statusDetailed: "ปิดงาน",
+    assignedTechnicianName: "วิชัย ใจดี",
     attachmentUrl: "https://images.unsplash.com/photo-1581091226825-a6a2a5aee158?w=500&auto=format&fit=crop&q=60",
     attachmentType: "image"
   },
@@ -173,11 +255,12 @@ export const INITIAL_REPAIR_REQUESTS: RepairRequest[] = [
     requestDate: "2026-07-01",
     requestTime: "08:15",
     requesterName: "ธวัชชัย นิติกุล",
-    departmentId: "DEP-01",
-    machineId: "MC-002",
+    departmentId: "DEP-03",
+    machineId: "MC-SEAL-002",
     symptom: "พบคราบน้ำมันไฮดรอลิกรั่วซึมบริเวณจุดเชื่อมต่อสายแรงดันหลักใต้กระบอกสูบปั๊มพาวเวอร์",
     priority: "Medium",
-    status: "รอรับงาน"
+    status: "รอรับงาน",
+    statusDetailed: "รอรับงาน"
   }
 ];
 
@@ -204,14 +287,15 @@ export const INITIAL_WORK_ORDERS: WorkOrder[] = [
     ],
     manHours: 2,
     totalSpareCost: 350,
-    otherCost: 0
+    otherCost: 0,
+    statusDetailed: "ปิดงาน"
   }
 ];
 
 export const INITIAL_PREVENTIVE_MAINTENANCE: PreventiveMaintenance[] = [
   {
     id: "PM-001",
-    machineId: "MC-001",
+    machineId: "MC-CUT-001",
     planName: "ตรวจเช็คสภาพความร้อนตู้คอนโทรลและพัดลมระบายอากาศ",
     frequency: "Every Month",
     frequencyDays: 30,
@@ -226,7 +310,7 @@ export const INITIAL_PREVENTIVE_MAINTENANCE: PreventiveMaintenance[] = [
   },
   {
     id: "PM-002",
-    machineId: "MC-002",
+    machineId: "MC-SEAL-002",
     planName: "บำรุงรักษาเปลี่ยนถ่ายน้ำมันไฮดรอลิกและทดสอบซีลกรองความดัน",
     frequency: "Every Quarter",
     frequencyDays: 90,

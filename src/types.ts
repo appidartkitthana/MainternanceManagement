@@ -36,17 +36,21 @@ export interface RentalHistory {
 }
 
 export interface Machine {
-  id: string; // Machine ID e.g. MC-001
+  id: string; // Machine ID e.g. MC-001 - Unique Single Source of Truth
   name: string;
   typeId: string;
+  categoryName?: string;
   departmentId: string;
+  departmentName?: string;
   location: string;
-  brand: string;
-  model: string;
-  serialNumber: string;
-  startDate: string;
-  imageUrl: string;
+  brand?: string;
+  model?: string;
+  serialNumber?: string;
+  startDate: string; // วันที่เริ่มต้นรับความพร้อม (Ready Date)
+  imageUrl?: string;
   status: 'Operational' | 'Repairing' | 'Breakdown' | 'Decommissioned';
+  isActive?: boolean;
+  isLeased?: boolean;
   currentCustomer?: string;
   currentSite?: string;
   rentalHistory?: RentalHistory[];
@@ -65,8 +69,12 @@ export interface RepairRequest {
   symptom: string;
   priority: PriorityLevel;
   status: RepairRequestStatus;
+  statusDetailed?: 'รอรับงาน' | 'รับงานแล้ว' | 'กำลังซ่อม' | 'รออะไหล่' | 'ซ่อมเสร็จ' | 'ปิดงาน';
+  assignedTechnicianName?: string;
   attachmentUrl?: string;
   attachmentType?: 'image' | 'video';
+  commentsList?: WorkOrderComment[];
+  attachmentsList?: WorkOrderAttachment[];
 }
 
 export interface WorkOrder {
@@ -90,6 +98,9 @@ export interface WorkOrder {
   manHours: number; // calculated or inputted
   totalSpareCost: number; // auto sum
   otherCost: number;
+  statusDetailed?: 'รอรับงาน' | 'รับงานแล้ว' | 'กำลังซ่อม' | 'รออะไหล่' | 'ซ่อมเสร็จ' | 'ปิดงาน';
+  commentsList?: WorkOrderComment[];
+  attachmentsList?: WorkOrderAttachment[];
 }
 
 export interface SparePart {
@@ -152,6 +163,60 @@ export interface LINEConfig {
   apiMode?: 'notify' | 'messaging_api';
   channelAccessToken?: string;
   toUserIdOrGroupId?: string;
+}
+
+export interface TelegramConfig {
+  isEnabled: boolean;
+  botToken: string;
+  chatId: string;
+  groupName: string;
+  botUsername?: string;
+  lastNotification?: string;
+  lastStatus?: 'connected' | 'error' | 'idle';
+  lastError?: string;
+}
+
+export interface NotificationEventSettings {
+  onWorkOrderCreated: boolean;
+  onTechnicianAssigned: boolean;
+  onStatusChanged: boolean;
+  onCommentAdded: boolean;
+  onPhotoAdded: boolean;
+  onWorkOrderClosed: boolean;
+  onPmDone: boolean;
+  onBreakdownCritical: boolean;
+}
+
+export interface NotificationLog {
+  id: string;
+  workOrderId?: string;
+  channel: 'telegram' | 'line' | 'email';
+  eventType: string;
+  recipient: string;
+  message: string;
+  status: 'success' | 'failed' | 'retrying';
+  response?: string;
+  errorMessage?: string;
+  sentAt: string;
+  retryCount: number;
+}
+
+export interface WorkOrderComment {
+  id: string;
+  workOrderId: string;
+  authorName: string;
+  authorRole: UserRole;
+  message: string;
+  timestamp: string;
+}
+
+export interface WorkOrderAttachment {
+  id: string;
+  workOrderId: string;
+  url: string;
+  caption: string;
+  uploadedBy: string;
+  timestamp: string;
 }
 
 export interface EmailConfig {

@@ -335,7 +335,7 @@ export function compileFlexMessagePayload(eventType: string, data: NotificationP
 }
 
 /**
- * Main Dispatcher to deliver real LINE alert using either LINE Notify or LINE Messaging API
+ * Main Dispatcher to deliver real LINE alert using LINE Messaging API (Flex Message)
  */
 export async function sendLineAlert(
   config: LINEConfig,
@@ -348,77 +348,48 @@ export async function sendLineAlert(
     return { success: false, message: 'LINE configurations are disabled.' };
   }
 
-  const mode = config.apiMode || 'notify';
-
   try {
-    if (mode === 'notify') {
-      // LINE Notify mode
-      if (!config.token) {
-        throw new Error('Missing LINE Notify Access Token');
-      }
-
-      const text = compileNotifyText(eventType, data);
-      
-      const bodyPayload: any = {
-        token: config.token,
-        message: text
-      };
-
-      if (data.imageUrl) {
-        bodyPayload.imageThumbnail = data.imageUrl;
-        bodyPayload.imageFullsize = data.imageUrl;
-      }
-
-      console.log('[LINE Notify] Forwarding request to proxy...');
-      const response = await fetch('/api/line-notify', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify(bodyPayload)
-      });
-
-      const resJson = await response.json();
-      if (!response.ok) {
-        throw new Error(resJson.error || resJson.message || `HTTP ${response.status}`);
-      }
-
-      return { success: true, message: 'LINE Notify Alert sent successfully!', details: resJson };
-    } else {
-      // LINE Messaging API (Flex Messages) mode
-      if (!config.channelAccessToken) {
-        throw new Error('Missing LINE Channel Access Token');
-      }
-      if (!config.toUserIdOrGroupId) {
-        throw new Error('Missing Destination ID (User / Group ID)');
-      }
-
-      const flexMessage = compileFlexMessagePayload(eventType, data);
-
-      const bodyPayload = {
-        channelAccessToken: config.channelAccessToken,
-        to: config.toUserIdOrGroupId,
-        messages: [flexMessage]
-      };
-
-      console.log('[LINE Flex] Forwarding request to proxy...');
-      const response = await fetch('/api/line-flex', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify(bodyPayload)
-      });
-
-      const resJson = await response.json();
-      if (!response.ok) {
-        throw new Error(resJson.error || resJson.message || `HTTP ${response.status}`);
-      }
-
-      return { success: true, message: 'LINE Flex Message sent successfully!', details: resJson };
+    // LINE Messaging API (Flex Messages) mode
+    if (!config.channelAccessToken) {
+      return { success: false, message: 'กรุณาระบุ LINE Channel Access Token เพื่อส่ง Flex Message' };
     }
+    if (!config.toUserIdOrGroupId) {
+      return { success: false, message: 'กรุณาระบุ Destination ID (User ID หรือ Group ID)' };
+    }
+
+    const flexMessage = compileFlexMessagePayload(eventType, data);
+
+    const bodyPayload = {
+      channelAccessToken: config.channelAccessToken,
+      to: config.toUserIdOrGroupId,
+      messages: [flexMessage]
+    };
+
+    console.log('[LINE Flex] Forwarding request to proxy...');
+    const response = await fetch('/api/line-flex', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(bodyPayload)
+    });
+
+    let resJson: any = {};
+    try {
+      resJson = await response.json();
+    } catch (e) {
+      resJson = { message: `HTTP status ${response.status}` };
+    }
+
+    if (!response.ok || resJson.success === false) {
+      const errMsg = resJson.error || resJson.message || `LINE Flex failed with status ${response.status}`;
+      console.warn('[LINE Flex] Non-OK response:', errMsg);
+      return { success: false, message: errMsg, details: resJson };
+    }
+
+    return { success: true, message: 'LINE Flex Message sent successfully!', details: resJson };
   } catch (err: any) {
-    console.error('[LINE Alert] Dispatch failed:', err);
+    console.warn('[LINE Alert] Dispatch caught error:', err.message);
     return { success: false, message: err.message || 'Unknown network error' };
   }
 }
