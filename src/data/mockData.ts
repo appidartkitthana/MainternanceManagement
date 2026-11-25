@@ -75,13 +75,20 @@ export const DEPARTMENTS: Department[] = [
   { id: "DEP-01", name: "ฝ่ายห้องบรรจุ", code: "PACK-ROOM" },
   { id: "DEP-02", name: "ฝ่ายห้องผสม", code: "MIX-ROOM" },
   { id: "DEP-03", name: "ฝ่ายห้องแพ็ค", code: "BOX-ROOM" },
-  { id: "DEP-04", name: "ฝ่ายห้องแช่แข็ง", code: "COLD-ROOM" },
   { id: "DEP-05", name: "ฝ่ายห้องแป้ง", code: "FLOUR-ROOM" },
   { id: "DEP-06", name: "ฝ่ายห้องอาหารเสริม", code: "SUPP-ROOM" },
-  { id: "DEP-07", name: "ฝ่ายช่าง", code: "TECH-DEPT" },
-  { id: "DEP-08", name: "ฝ่าย Utility & สาธารณูปโภค", code: "UTIL" },
-  { id: "DEP-PRO-A", name: "Line A (แกะแบบและขึ้นรูป)", code: "LINE-A" },
-  { id: "DEP-PRO-B", name: "Line B (แปรรูปและหลอม)", code: "LINE-B" }
+  { id: "DEP-08", name: "ฝ่ายห้องสบู่", code: "SOAP-ROOM" },
+  { id: "DEP-09", name: "ฝ่ายห้องสติ๊กเกอร์", code: "STICKER-ROOM" },
+  { id: "DEP-07", name: "ฝ่ายช่าง", code: "TECH-DEPT" }
+];
+
+export const INITIAL_SPARE_CATEGORIES: string[] = [
+  "ตลับลูกปืน (Bearing)",
+  "เครื่องยนต์ / สายพาน (Belt)",
+  "บอร์ดไฟฟ้า / เซกชั่น (Sensor)",
+  "ไส้กรองอะไหล่ (Filters)",
+  "วาล์ว / ไฮดรอลิก (Hydraulic)",
+  "สารหล่อลื่น / น้ำมัน (Lubricants)"
 ];
 
 export const INITIAL_MACHINES: Machine[] = [
@@ -182,8 +189,8 @@ export const INITIAL_MACHINES: Machine[] = [
     name: "เครื่องปั๊มขึ้นรูปไฮดรอลิก 500 ตัน",
     typeId: "MT-11",
     categoryName: "เครื่องขึ้นรูป/ปั๊ม",
-    departmentId: "DEP-PRO-A",
-    departmentName: "Line A (แกะแบบและขึ้นรูป)",
+    departmentId: "DEP-08",
+    departmentName: "ฝ่ายห้องสบู่",
     location: "แท่นหลอมขึ้นรูป A1",
     brand: "AIDA",
     model: "DSF-N2-5000",

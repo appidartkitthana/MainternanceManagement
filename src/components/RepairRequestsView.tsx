@@ -11,6 +11,7 @@ import {
   RepairRequestStatus, 
   UserRole, 
   User,
+  Department,
   WorkOrderComment,
   WorkOrderAttachment 
 } from '../types';
@@ -40,6 +41,7 @@ interface RepairRequestsViewProps {
   requests: RepairRequest[];
   setRequests: React.Dispatch<React.SetStateAction<RepairRequest[]>>;
   machines: Machine[];
+  departments?: Department[];
   users?: User[];
   currentUserRole: UserRole;
   currentUserName: string;
@@ -54,6 +56,7 @@ export default function RepairRequestsView({
   requests,
   setRequests,
   machines,
+  departments,
   users = [],
   currentUserRole,
   currentUserName,
@@ -123,12 +126,15 @@ export default function RepairRequestsView({
     const nextSerial = String(requests.length + 1).padStart(4, '0');
     const nextId = `REQ-2026-${nextSerial}`;
 
+    const selectedMachine = machines.find(m => m.id === machineId);
+    const resolvedDeptId = selectedMachine?.departmentId || 'DEP-01';
+
     const newRequest: RepairRequest = {
       id: nextId,
       requestDate: new Date().toISOString().split('T')[0],
       requestTime: new Date().toTimeString().slice(0, 5),
       requesterName: currentUserName,
-      departmentId: 'DEP-PRO-A',
+      departmentId: resolvedDeptId,
       machineId,
       symptom,
       priority,

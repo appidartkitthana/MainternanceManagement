@@ -571,13 +571,11 @@ INSERT INTO departments (id, name, code, description) VALUES
 ('DEP-01', 'ฝ่ายห้องบรรจุ', 'PACK-ROOM', 'ห้องบรรจุภัณฑ์สินค้าปลอดเชื้อ'),
 ('DEP-02', 'ฝ่ายห้องผสม', 'MIX-ROOM', 'ห้องผสมวัตถุดิบและสารละลาย'),
 ('DEP-03', 'ฝ่ายห้องแพ็ค', 'BOX-ROOM', 'ห้องบรรจุกล่องและคัดแยก'),
-('DEP-04', 'ฝ่ายห้องแช่แข็ง', 'COLD-ROOM', 'ห้องเก็บความเย็นและแช่แข็ง'),
 ('DEP-05', 'ฝ่ายห้องแป้ง', 'FLOUR-ROOM', 'ห้องบดและคัดแยกแป้งอุตสาหกรรม'),
 ('DEP-06', 'ฝ่ายห้องอาหารเสริม', 'SUPP-ROOM', 'ห้องผลิตอาหารเสริมและยา'),
-('DEP-07', 'ฝ่ายช่าง', 'TECH-DEPT', 'ฝ่ายซ่อมบำรุงเครื่องจักรและเทคนิค'),
-('DEP-08', 'ฝ่าย Utility & สาธารณูปโภค', 'UTIL', 'ระบบไฟฟ้า ปั๊มน้ำ บอยเลอร์ และแอร์'),
-('DEP-PRO-A', 'Line A (แกะแบบและขึ้นรูป)', 'LINE-A', 'สายการผลิตและขึ้นรูปโลหะ/พลาสติก'),
-('DEP-PRO-B', 'Line B (แปรรูปและหลอม)', 'LINE-B', 'สายการผลิตแปรรูปและหลอมความร้อน')
+('DEP-08', 'ฝ่ายห้องสบู่', 'SOAP-ROOM', 'ห้องผลิตและขึ้นรูปผลิตภัณฑ์สบู่'),
+('DEP-09', 'ฝ่ายห้องสติ๊กเกอร์', 'STICKER-ROOM', 'ห้องพิมพ์และติดฉลากสติ๊กเกอร์'),
+('DEP-07', 'ฝ่ายช่าง', 'TECH-DEPT', 'ฝ่ายซ่อมบำรุงเครื่องจักรและเทคนิค')
 ON CONFLICT (id) DO NOTHING;
 
 -- 10.2 Seed 11 Master Categories (หมวดหมู่เครื่องจักร 11 ประเภท)
@@ -611,7 +609,7 @@ INSERT INTO machines (id, name, type_id, department_id, location, brand, model, 
 ('MC-MIX-003', 'เครื่องผสมและปั่นสารละลาย 1,000 ลิตร', 'MT-03', 'DEP-02', 'ห้องผสมหลัก แท่น B3', 'Silverson', 'L5M-A', '2024-11-20', 'https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=500', 'Operational', true, false, NULL, NULL),
 ('MC-FILL-004', 'เครื่องบรรจุของเหลวอัตโนมัติ 8 หัวจ่าย', 'MT-06', 'DEP-01', 'ไลน์บรรจุ 1 อาคารกลาง', 'Tetra Pak', 'TF-800', '2025-02-14', 'https://images.unsplash.com/photo-1563986768609-322da13575f3?w=500', 'Operational', true, true, 'บริษัท สยามฟู้ดส์แอนด์เบฟเวอเรจ จำกัด', 'โรงงานแหลมฉบัง ไลน์ 3'),
 ('MC-HEAT-005', 'เตาอบลมร้อนอุตสาหกรรมสายพานลำเลียง', 'MT-09', 'DEP-05', 'โซนเตาอบ อาคาร 3', 'Miwe', 'Roll-in 2024', '2024-08-01', 'https://images.unsplash.com/photo-1581092335397-9583fe92d232?w=500', 'Operational', true, false, NULL, NULL),
-('MC-MOLD-006', 'เครื่องปั๊มขึ้นรูปไฮดรอลิก 500 ตัน', 'MT-11', 'DEP-PRO-A', 'แท่นหลอมขึ้นรูป A1', 'AIDA', 'DSF-N2-5000', '2024-05-12', 'https://images.unsplash.com/photo-1581092580497-e0d23cbdf1dc?w=500', 'Operational', true, false, NULL, NULL)
+('MC-MOLD-006', 'เครื่องปั๊มขึ้นรูปไฮดรอลิก 500 ตัน', 'MT-11', 'DEP-08', 'แท่นหลอมขึ้นรูป A1', 'AIDA', 'DSF-N2-5000', '2024-05-12', 'https://images.unsplash.com/photo-1581092580497-e0d23cbdf1dc?w=500', 'Operational', true, false, NULL, NULL)
 ON CONFLICT (id) DO NOTHING;
 
 -- 10.5 Seed Spare Parts

@@ -5,7 +5,7 @@
  * CMMS Machine Registry (Master Data & Single Source of Truth)
  */
 
-import React, { useState, useRef, useMemo } from 'react';
+import React, { useState, useRef, useMemo, useEffect } from 'react';
 import { Machine, UserRole, MachineType, Department } from '../types';
 import { 
   PlusCircle, 
@@ -25,7 +25,10 @@ import {
   LayoutGrid,
   Edit,
   Trash2,
-  AlertTriangle
+  AlertTriangle,
+  Settings2,
+  Plus,
+  X
 } from 'lucide-react';
 import { MACHINE_CATEGORIES, DEPARTMENTS } from '../data/mockData';
 import { uploadMachineImage, isMachineIdUnique } from '../lib/dbClient';
@@ -33,6 +36,10 @@ import { uploadMachineImage, isMachineIdUnique } from '../lib/dbClient';
 interface MachinesViewProps {
   machines: Machine[];
   setMachines: React.Dispatch<React.SetStateAction<Machine[]>>;
+  departments?: Department[];
+  setDepartments?: React.Dispatch<React.SetStateAction<Department[]>>;
+  categories?: MachineType[];
+  setCategories?: React.Dispatch<React.SetStateAction<MachineType[]>>;
   currentUserRole: UserRole;
   addAuditLog: (action: string, details: string) => void;
   triggerNotification: (title: string, message: string, type: 'info' | 'warning' | 'danger' | 'success') => void;
@@ -41,6 +48,10 @@ interface MachinesViewProps {
 export default function MachinesView({
   machines,
   setMachines,
+  departments: propDepartments,
+  setDepartments: propSetDepartments,
+  categories: propCategories,
+  setCategories: propSetCategories,
   currentUserRole,
   addAuditLog,
   triggerNotification
@@ -56,6 +67,19 @@ export default function MachinesView({
   const [viewDetailMachine, setViewDetailMachine] = useState<Machine | null>(null);
   const [editingMachine, setEditingMachine] = useState<Machine | null>(null);
   const [deletingMachine, setDeletingMachine] = useState<Machine | null>(null);
+
+  // Category & Department Manager Modals
+  const [showCatDeptModal, setShowCatDeptModal] = useState<'category' | 'department' | null>(null);
+  const [newCatName, setNewCatName] = useState('');
+  const [newCatCode, setNewCatCode] = useState('');
+  const [newDeptName, setNewDeptName] = useState('');
+  const [newDeptCode, setNewDeptCode] = useState('');
+
+  // Inline custom inputs in Add/Edit Machine Modal
+  const [isCustomCategory, setIsCustomCategory] = useState(false);
+  const [customCategoryName, setCustomCategoryName] = useState('');
+  const [isCustomDept, setIsCustomDept] = useState(false);
+  const [customDeptName, setCustomDeptName] = useState('');
 
   // Form states - Machine Master Data
   const [machineId, setMachineId] = useState('');
@@ -82,8 +106,51 @@ export default function MachinesView({
   const [isUploading, setIsUploading] = useState(false);
 
   // Categories & Departments lookup
-  const categoriesList: MachineType[] = MACHINE_CATEGORIES;
-  const departmentsList: Department[] = DEPARTMENTS;
+  const [categoriesList, setCategoriesList] = useState<MachineType[]>(() => {
+    if (propCategories && propCategories.length > 0) return propCategories;
+    try {
+      const saved = localStorage.getItem('cmms_machine_categories');
+      if (saved) return JSON.parse(saved);
+    } catch (e) {}
+    return MACHINE_CATEGORIES;
+  });
+
+  const [departmentsList, setDepartmentsList] = useState<Department[]>(() => {
+    if (propDepartments && propDepartments.length > 0) return propDepartments;
+    try {
+      const saved = localStorage.getItem('cmms_departments');
+      if (saved) return JSON.parse(saved);
+    } catch (e) {}
+    return DEPARTMENTS;
+  });
+
+  useEffect(() => {
+    if (propCategories && propCategories.length > 0) {
+      setCategoriesList(propCategories);
+    }
+  }, [propCategories]);
+
+  useEffect(() => {
+    if (propDepartments && propDepartments.length > 0) {
+      setDepartmentsList(propDepartments);
+    }
+  }, [propDepartments]);
+
+  const updateCategories = (newCats: MachineType[]) => {
+    setCategoriesList(newCats);
+    if (propSetCategories) propSetCategories(newCats);
+    try {
+      localStorage.setItem('cmms_machine_categories', JSON.stringify(newCats));
+    } catch (e) {}
+  };
+
+  const updateDepartments = (newDepts: Department[]) => {
+    setDepartmentsList(newDepts);
+    if (propSetDepartments) propSetDepartments(newDepts);
+    try {
+      localStorage.setItem('cmms_departments', JSON.stringify(newDepts));
+    } catch (e) {}
+  };
 
   const getCategoryName = (tId: string) => {
     const found = categoriesList.find(c => c.id === tId);
@@ -93,6 +160,90 @@ export default function MachinesView({
   const getDepartmentName = (dId: string) => {
     const found = departmentsList.find(d => d.id === dId);
     return found ? found.name : dId;
+  };
+
+  // Handler to add custom category
+  const handleAddCategory = () => {
+    if (!newCatName.trim()) {
+      alert('กรุณากรอกชื่อหมวดหมู่เครื่องจักร!');
+      return;
+    }
+    const catCode = newCatCode.trim() || `MT-${String(categoriesList.length + 1).padStart(2, '0')}`;
+    if (categoriesList.some(c => c.id.toLowerCase() === catCode.toLowerCase())) {
+      alert(`รหัสหมวดหมู่นี้ "${catCode}" มีอยู่ในระบบแล้ว กรุณาระบุรหัสใหม่`);
+      return;
+    }
+    const newCat: MachineType = {
+      id: catCode,
+      name: newCatName.trim(),
+      code: catCode
+    };
+    const nextList = [...categoriesList, newCat];
+    updateCategories(nextList);
+    setNewCatName('');
+    setNewCatCode('');
+    addAuditLog('Add Machine Category', `Created machine category: ${newCat.name} (${newCat.id})`);
+    triggerNotification('เพิ่มหมวดหมู่สำเร็จ', `เพิ่มหมวดหมู่ "${newCat.name}" เรียบร้อยแล้ว`, 'success');
+  };
+
+  // Handler to delete category ("ตัดรายการออก")
+  const handleDeleteCategory = (catId: string, catName: string) => {
+    const countUsed = machines.filter(m => m.typeId === catId).length;
+    if (countUsed > 0) {
+      if (!confirm(`หมวดหมู่นี้ "${catName}" มีเครื่องจักรใช้งานอยู่ ${countUsed} รายการ!\n\nคุณแน่ใจหรือไม่ว่าต้องการตัดรายการนี้ออกจากระบบ?`)) {
+        return;
+      }
+    } else {
+      if (!confirm(`คุณต้องการตัดหมวดหมู่ "${catName}" ออกจากระบบหรือไม่?`)) {
+        return;
+      }
+    }
+    const nextList = categoriesList.filter(c => c.id !== catId);
+    updateCategories(nextList);
+    addAuditLog('Delete Machine Category', `Removed machine category: ${catName} (${catId})`);
+    triggerNotification('ตัดรายการหมวดหมู่สำเร็จ', `ตัดหมวดหมู่ "${catName}" ออกจากระบบแล้ว`, 'info');
+  };
+
+  // Handler to add custom department
+  const handleAddDepartment = () => {
+    if (!newDeptName.trim()) {
+      alert('กรุณากรอกชื่อแผนก!');
+      return;
+    }
+    const deptCode = newDeptCode.trim() || `DEP-${String(departmentsList.length + 1).padStart(2, '0')}`;
+    if (departmentsList.some(d => d.id.toLowerCase() === deptCode.toLowerCase())) {
+      alert(`รหัสแผนกนี้ "${deptCode}" มีอยู่ในระบบแล้ว กรุณาระบุรหัสใหม่`);
+      return;
+    }
+    const newDept: Department = {
+      id: deptCode,
+      name: newDeptName.trim(),
+      code: deptCode
+    };
+    const nextList = [...departmentsList, newDept];
+    updateDepartments(nextList);
+    setNewDeptName('');
+    setNewDeptCode('');
+    addAuditLog('Add Department', `Created department: ${newDept.name} (${newDept.id})`);
+    triggerNotification('เพิ่มแผนกสำเร็จ', `เพิ่มแผนก "${newDept.name}" เรียบร้อยแล้ว`, 'success');
+  };
+
+  // Handler to delete department ("ตัดรายการออก")
+  const handleDeleteDepartment = (deptId: string, deptName: string) => {
+    const countUsed = machines.filter(m => m.departmentId === deptId).length;
+    if (countUsed > 0) {
+      if (!confirm(`แผนกนี้ "${deptName}" มีเครื่องจักรผูกใช้งานอยู่ ${countUsed} รายการ!\n\nคุณแน่ใจหรือไม่ว่าต้องการตัดแผนกนี้ออกจากระบบ?`)) {
+        return;
+      }
+    } else {
+      if (!confirm(`คุณต้องการตัดแผนก "${deptName}" ออกจากระบบหรือไม่?`)) {
+        return;
+      }
+    }
+    const nextList = departmentsList.filter(d => d.id !== deptId);
+    updateDepartments(nextList);
+    addAuditLog('Delete Department', `Removed department: ${deptName} (${deptId})`);
+    triggerNotification('ตัดรายการแผนกสำเร็จ', `ตัดแผนก "${deptName}" ออกจากระบบแล้ว`, 'info');
   };
 
   // Filtered Machines
@@ -129,8 +280,12 @@ export default function MachinesView({
     setEditingMachine(null);
     setMachineId('');
     setName('');
-    setTypeId('MT-01');
-    setDepartmentId('DEP-01');
+    setTypeId(categoriesList[0]?.id || 'MT-01');
+    setDepartmentId(departmentsList[0]?.id || 'DEP-01');
+    setIsCustomCategory(false);
+    setCustomCategoryName('');
+    setIsCustomDept(false);
+    setCustomDeptName('');
     setLocation('');
     setBrand('');
     setModel('');
@@ -152,8 +307,12 @@ export default function MachinesView({
     setEditingMachine(m);
     setMachineId(m.id);
     setName(m.name);
-    setTypeId(m.typeId || 'MT-01');
-    setDepartmentId(m.departmentId || 'DEP-01');
+    setTypeId(m.typeId || categoriesList[0]?.id || 'MT-01');
+    setDepartmentId(m.departmentId || departmentsList[0]?.id || 'DEP-01');
+    setIsCustomCategory(false);
+    setCustomCategoryName('');
+    setIsCustomDept(false);
+    setCustomDeptName('');
     setLocation(m.location || '');
     setBrand(m.brand || '');
     setModel(m.model || '');
@@ -259,13 +418,65 @@ export default function MachinesView({
       return;
     }
 
-    if (!typeId) {
-      alert('กรุณาเลือกกลุ่มหมวดหมู่เครื่องจักร!');
+    let finalTypeId = typeId;
+    let finalCategoryName = '';
+    if (isCustomCategory) {
+      if (!customCategoryName.trim()) {
+        alert('กรุณากรอกชื่อหมวดหมู่ที่ต้องการกำหนดเอง!');
+        return;
+      }
+      const existing = categoriesList.find(c => c.name.toLowerCase() === customCategoryName.trim().toLowerCase());
+      if (existing) {
+        finalTypeId = existing.id;
+        finalCategoryName = existing.name;
+      } else {
+        const newCode = `MT-${Date.now().toString(36).substring(3, 7).toUpperCase()}`;
+        const newCat: MachineType = {
+          id: newCode,
+          name: customCategoryName.trim(),
+          code: newCode
+        };
+        updateCategories([...categoriesList, newCat]);
+        finalTypeId = newCode;
+        finalCategoryName = newCat.name;
+      }
+    } else {
+      finalCategoryName = getCategoryName(finalTypeId);
+    }
+
+    let finalDeptId = departmentId;
+    let finalDeptName = '';
+    if (isCustomDept) {
+      if (!customDeptName.trim()) {
+        alert('กรุณากรอกชื่อแผนกที่ต้องการกำหนดเอง!');
+        return;
+      }
+      const existing = departmentsList.find(d => d.name.toLowerCase() === customDeptName.trim().toLowerCase());
+      if (existing) {
+        finalDeptId = existing.id;
+        finalDeptName = existing.name;
+      } else {
+        const newCode = `DEP-${Date.now().toString(36).substring(3, 7).toUpperCase()}`;
+        const newDept: Department = {
+          id: newCode,
+          name: customDeptName.trim(),
+          code: newCode
+        };
+        updateDepartments([...departmentsList, newDept]);
+        finalDeptId = newCode;
+        finalDeptName = newDept.name;
+      }
+    } else {
+      finalDeptName = getDepartmentName(finalDeptId);
+    }
+
+    if (!finalTypeId) {
+      alert('กรุณาเลือกหรือระบุกลุ่มหมวดหมู่เครื่องจักร!');
       return;
     }
 
-    if (!departmentId) {
-      alert('กรุณาเลือกแผนกเจ้าของดูแล!');
+    if (!finalDeptId) {
+      alert('กรุณาเลือกหรือระบุแผนกเจ้าของดูแล!');
       return;
     }
 
@@ -294,8 +505,8 @@ export default function MachinesView({
       }
     }
 
-    const resolvedCategoryName = getCategoryName(typeId);
-    const resolvedDepartmentName = getDepartmentName(departmentId);
+    const resolvedCategoryName = finalCategoryName || getCategoryName(finalTypeId);
+    const resolvedDepartmentName = finalDeptName || getDepartmentName(finalDeptId);
 
     if (editingMachine) {
       // Edit existing machine
@@ -303,9 +514,9 @@ export default function MachinesView({
         ...m,
         id: trimmedId,
         name: trimmedName,
-        typeId,
+        typeId: finalTypeId,
         categoryName: resolvedCategoryName,
-        departmentId,
+        departmentId: finalDeptId,
         departmentName: resolvedDepartmentName,
         location: location.trim(),
         brand: brand.trim(),
@@ -327,9 +538,9 @@ export default function MachinesView({
       const newMachine: Machine = {
         id: trimmedId,
         name: trimmedName,
-        typeId,
+        typeId: finalTypeId,
         categoryName: resolvedCategoryName,
-        departmentId,
+        departmentId: finalDeptId,
         departmentName: resolvedDepartmentName,
         location: location.trim(),
         brand: brand.trim(),
@@ -471,13 +682,25 @@ export default function MachinesView({
             </button>
 
             {(currentUserRole === 'Admin' || currentUserRole === 'Supervisor') && (
-              <button
-                onClick={handleOpenAdd}
-                className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-xs"
-              >
-                <PlusCircle className="h-4 w-4" />
-                <span>เพิ่มเครื่องจักรใหม่</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => setShowCatDeptModal('category')}
+                  className="px-3 py-2 bg-gray-100 hover:bg-gray-200 dark:bg-zinc-700 dark:hover:bg-zinc-650 text-gray-700 dark:text-zinc-200 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer border border-gray-300 dark:border-zinc-600 shadow-xs"
+                  title="จัดการหมวดหมู่และแผนก (เพิ่ม/ตัดรายการออก)"
+                >
+                  <Settings2 className="h-4 w-4 text-blue-500" />
+                  <span>จัดการหมวดหมู่/แผนก</span>
+                </button>
+
+                <button
+                  onClick={handleOpenAdd}
+                  className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-xs"
+                >
+                  <PlusCircle className="h-4 w-4" />
+                  <span>เพิ่มเครื่องจักรใหม่</span>
+                </button>
+              </>
             )}
           </div>
         </div>
@@ -500,7 +723,7 @@ export default function MachinesView({
             onChange={(e) => setSelectedCategory(e.target.value)}
             className="rounded-lg border border-gray-300 dark:border-zinc-700 bg-gray-50 dark:bg-zinc-900 p-2.5 text-xs text-gray-900 dark:text-zinc-100 outline-none focus:ring-2 focus:ring-blue-500/30 font-medium"
           >
-            <option value="">หมวดหมู่ทั้งหมด (11 ประเภท)</option>
+            <option value="">หมวดหมู่ทั้งหมด ({categoriesList.length} ประเภท)</option>
             {categoriesList.map(cat => (
               <option key={cat.id} value={cat.id}>{cat.name}</option>
             ))}
@@ -511,7 +734,7 @@ export default function MachinesView({
             onChange={(e) => setSelectedDept(e.target.value)}
             className="rounded-lg border border-gray-300 dark:border-zinc-700 bg-gray-50 dark:bg-zinc-900 p-2.5 text-xs text-gray-900 dark:text-zinc-100 outline-none focus:ring-2 focus:ring-blue-500/30 font-medium"
           >
-            <option value="">แผนกทั้งหมด</option>
+            <option value="">แผนกทั้งหมด ({departmentsList.length} แผนก)</option>
             {departmentsList.map(dept => (
               <option key={dept.id} value={dept.id}>{dept.name}</option>
             ))}
@@ -1019,33 +1242,121 @@ export default function MachinesView({
 
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1">
-                    <label className="block font-bold">
-                      กลุ่มหมวดหมู่เครื่องจักร <span className="text-red-500">*</span>
-                    </label>
-                    <select
-                      value={typeId}
-                      onChange={(e) => setTypeId(e.target.value)}
-                      className="w-full rounded-md border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-2 font-semibold text-gray-900 dark:text-zinc-100 outline-none focus:ring-1 focus:ring-blue-500"
-                    >
-                      {categoriesList.map(cat => (
-                        <option key={cat.id} value={cat.id}>{cat.name}</option>
-                      ))}
-                    </select>
+                    <div className="flex justify-between items-center">
+                      <label className="block font-bold text-gray-800 dark:text-zinc-200">
+                        กลุ่มหมวดหมู่เครื่องจักร <span className="text-red-500">*</span>
+                      </label>
+                      <div className="flex items-center gap-1.5 text-[11px]">
+                        <button
+                          type="button"
+                          onClick={() => setIsCustomCategory(!isCustomCategory)}
+                          className="text-blue-600 dark:text-blue-400 hover:underline cursor-pointer font-bold flex items-center gap-0.5"
+                        >
+                          {isCustomCategory ? 'เลือกจากรายการ' : '➕ ระบุเอง'}
+                        </button>
+                        <span className="text-gray-300 dark:text-zinc-600">|</span>
+                        <button
+                          type="button"
+                          onClick={() => setShowCatDeptModal('category')}
+                          className="text-gray-500 dark:text-zinc-400 hover:text-blue-600 cursor-pointer font-bold flex items-center gap-0.5"
+                          title="จัดการ/ตัดหมวดหมู่ออก"
+                        >
+                          <Settings2 className="h-3 w-3" /> จัดการ
+                        </button>
+                      </div>
+                    </div>
+
+                    {isCustomCategory ? (
+                      <div className="space-y-1">
+                        <input
+                          type="text"
+                          required
+                          placeholder="พิมพ์ชื่อหมวดหมู่ใหม่ เช่น เครื่องพ่นเลเซอร์..."
+                          value={customCategoryName}
+                          onChange={(e) => setCustomCategoryName(e.target.value)}
+                          className="w-full rounded-md border border-blue-400 dark:border-blue-500 bg-blue-50/40 dark:bg-blue-950/20 p-2 font-medium text-gray-900 dark:text-zinc-100 outline-none focus:ring-1 focus:ring-blue-500"
+                        />
+                        <span className="text-[10.5px] text-blue-600 dark:text-blue-400 block font-medium">
+                          ✨ ระบบจะสร้างหมวดหมู่นี้ลงใน Master Data ให้อัตโนมัติเมื่อกดบันทึก
+                        </span>
+                      </div>
+                    ) : (
+                      <select
+                        value={typeId}
+                        onChange={(e) => {
+                          if (e.target.value === '__CUSTOM__') {
+                            setIsCustomCategory(true);
+                          } else {
+                            setTypeId(e.target.value);
+                          }
+                        }}
+                        className="w-full rounded-md border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-2 font-semibold text-gray-900 dark:text-zinc-100 outline-none focus:ring-1 focus:ring-blue-500"
+                      >
+                        {categoriesList.map(cat => (
+                          <option key={cat.id} value={cat.id}>{cat.name}</option>
+                        ))}
+                        <option value="__CUSTOM__">➕ ระบุหมวดหมู่ใหม่ / พิมพ์เอง...</option>
+                      </select>
+                    )}
                   </div>
 
                   <div className="space-y-1">
-                    <label className="block font-bold">
-                      แผนกเจ้าของดูแล <span className="text-red-500">*</span>
-                    </label>
-                    <select
-                      value={departmentId}
-                      onChange={(e) => setDepartmentId(e.target.value)}
-                      className="w-full rounded-md border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-2 font-semibold text-gray-900 dark:text-zinc-100 outline-none focus:ring-1 focus:ring-blue-500"
-                    >
-                      {departmentsList.map(dept => (
-                        <option key={dept.id} value={dept.id}>{dept.name}</option>
-                      ))}
-                    </select>
+                    <div className="flex justify-between items-center">
+                      <label className="block font-bold text-gray-800 dark:text-zinc-200">
+                        แผนกเจ้าของดูแล <span className="text-red-500">*</span>
+                      </label>
+                      <div className="flex items-center gap-1.5 text-[11px]">
+                        <button
+                          type="button"
+                          onClick={() => setIsCustomDept(!isCustomDept)}
+                          className="text-blue-600 dark:text-blue-400 hover:underline cursor-pointer font-bold flex items-center gap-0.5"
+                        >
+                          {isCustomDept ? 'เลือกจากรายการ' : '➕ ระบุเอง'}
+                        </button>
+                        <span className="text-gray-300 dark:text-zinc-600">|</span>
+                        <button
+                          type="button"
+                          onClick={() => setShowCatDeptModal('department')}
+                          className="text-gray-500 dark:text-zinc-400 hover:text-blue-600 cursor-pointer font-bold flex items-center gap-0.5"
+                          title="จัดการ/ตัดแผนกออก"
+                        >
+                          <Settings2 className="h-3 w-3" /> จัดการ
+                        </button>
+                      </div>
+                    </div>
+
+                    {isCustomDept ? (
+                      <div className="space-y-1">
+                        <input
+                          type="text"
+                          required
+                          placeholder="พิมพ์ชื่อแผนกใหม่ เช่น ฝ่ายห้องควบคุมอัตโนมัติ..."
+                          value={customDeptName}
+                          onChange={(e) => setCustomDeptName(e.target.value)}
+                          className="w-full rounded-md border border-blue-400 dark:border-blue-500 bg-blue-50/40 dark:bg-blue-950/20 p-2 font-medium text-gray-900 dark:text-zinc-100 outline-none focus:ring-1 focus:ring-blue-500"
+                        />
+                        <span className="text-[10.5px] text-blue-600 dark:text-blue-400 block font-medium">
+                          ✨ ระบบจะสร้างแผนกนี้ลงใน Master Data ให้อัตโนมัติเมื่อกดบันทึก
+                        </span>
+                      </div>
+                    ) : (
+                      <select
+                        value={departmentId}
+                        onChange={(e) => {
+                          if (e.target.value === '__CUSTOM__') {
+                            setIsCustomDept(true);
+                          } else {
+                            setDepartmentId(e.target.value);
+                          }
+                        }}
+                        className="w-full rounded-md border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-2 font-semibold text-gray-900 dark:text-zinc-100 outline-none focus:ring-1 focus:ring-blue-500"
+                      >
+                        {departmentsList.map(dept => (
+                          <option key={dept.id} value={dept.id}>{dept.name}</option>
+                        ))}
+                        <option value="__CUSTOM__">➕ ระบุแผนกใหม่ / พิมพ์เอง...</option>
+                      </select>
+                    )}
                   </div>
                 </div>
 
@@ -1402,6 +1713,238 @@ export default function MachinesView({
                 type="button"
                 onClick={() => setViewDetailMachine(null)}
                 className="px-4 py-1.5 bg-gray-200 dark:bg-zinc-700 hover:bg-gray-300 dark:hover:bg-zinc-600 rounded-md text-xs font-bold cursor-pointer"
+              >
+                ปิดหน้าต่าง
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* CATEGORY & DEPARTMENT MANAGER MODAL */}
+      {showCatDeptModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+          <div className="bg-white dark:bg-zinc-800 rounded-xl max-w-2xl w-full border border-gray-200 dark:border-zinc-700 shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-in fade-in zoom-in-95 duration-150">
+            {/* Modal Header */}
+            <div className="p-4 border-b border-gray-200 dark:border-zinc-700 flex justify-between items-center bg-gray-50 dark:bg-zinc-850">
+              <div className="flex items-center gap-2">
+                <div className="p-2 bg-blue-600 text-white rounded-lg">
+                  <Settings2 className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-gray-900 dark:text-zinc-100 text-sm">
+                    จัดการหมวดหมู่และแผนก (Master Categories & Departments)
+                  </h3>
+                  <p className="text-[11px] text-gray-500 dark:text-zinc-400">
+                    เพิ่มหมวดหมู่หรือแผนกใหม่ และตัดรายการที่ไม่ได้ใช้งานออกจากระบบ
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowCatDeptModal(null)}
+                className="text-gray-400 hover:text-gray-700 dark:hover:text-white p-1 rounded-md"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* Tab Selector */}
+            <div className="flex border-b border-gray-200 dark:border-zinc-700 bg-gray-100/70 dark:bg-zinc-900/50 p-1.5 gap-2">
+              <button
+                type="button"
+                onClick={() => setShowCatDeptModal('category')}
+                className={`flex-1 py-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer ${
+                  showCatDeptModal === 'category'
+                    ? 'bg-white dark:bg-zinc-800 text-blue-600 dark:text-blue-400 shadow-xs'
+                    : 'text-gray-600 dark:text-zinc-400 hover:text-gray-900 dark:hover:text-zinc-200'
+                }`}
+              >
+                <Tag className="h-3.5 w-3.5" />
+                <span>หมวดหมู่เครื่องจักร ({categoriesList.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowCatDeptModal('department')}
+                className={`flex-1 py-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer ${
+                  showCatDeptModal === 'department'
+                    ? 'bg-white dark:bg-zinc-800 text-blue-600 dark:text-blue-400 shadow-xs'
+                    : 'text-gray-600 dark:text-zinc-400 hover:text-gray-900 dark:hover:text-zinc-200'
+                }`}
+              >
+                <Building2 className="h-3.5 w-3.5" />
+                <span>แผนกเจ้าของดูแล ({departmentsList.length})</span>
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <div className="p-5 space-y-4 overflow-y-auto flex-1 text-xs">
+              {showCatDeptModal === 'category' && (
+                <div className="space-y-4">
+                  {/* Add New Category Card */}
+                  <div className="p-3.5 bg-blue-50/60 dark:bg-blue-950/20 rounded-lg border border-blue-200 dark:border-blue-900/50 space-y-3">
+                    <span className="font-bold text-blue-900 dark:text-blue-300 block text-xs flex items-center gap-1.5">
+                      <Plus className="h-3.5 w-3.5" /> เพิ่มหมวดหมู่เครื่องจักรใหม่
+                    </span>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <input
+                        type="text"
+                        placeholder="รหัส เช่น MT-12 (เว้นว่างเพื่อ auto)"
+                        value={newCatCode}
+                        onChange={(e) => setNewCatCode(e.target.value.toUpperCase())}
+                        className="rounded-md border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-2 text-xs text-gray-900 dark:text-zinc-100 font-mono"
+                      />
+                      <input
+                        type="text"
+                        placeholder="ชื่อหมวดหมู่ เช่น เครื่องพ่นเลเซอร์..."
+                        value={newCatName}
+                        onChange={(e) => setNewCatName(e.target.value)}
+                        className="sm:col-span-2 rounded-md border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-2 text-xs text-gray-900 dark:text-zinc-100"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleAddCategory}
+                      className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-md font-bold text-xs cursor-pointer flex items-center justify-center gap-1.5 shadow-xs"
+                    >
+                      <Plus className="h-3.5 w-3.5" /> บันทึกเพิ่มหมวดหมู่
+                    </button>
+                  </div>
+
+                  {/* List & Delete Table */}
+                  <div className="border border-gray-200 dark:border-zinc-700 rounded-lg overflow-hidden">
+                    <table className="w-full text-left border-collapse">
+                      <thead className="bg-gray-100 dark:bg-zinc-900 text-gray-600 dark:text-zinc-400 text-[11px] uppercase border-b border-gray-200 dark:border-zinc-700">
+                        <tr>
+                          <th className="p-2.5 font-bold">รหัส</th>
+                          <th className="p-2.5 font-bold">ชื่อหมวดหมู่</th>
+                          <th className="p-2.5 font-bold text-center">เครื่องจักรที่ผูก</th>
+                          <th className="p-2.5 font-bold text-right">ดำเนินการ</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-150 dark:divide-zinc-700 text-xs">
+                        {categoriesList.map(cat => {
+                          const count = machines.filter(m => m.typeId === cat.id).length;
+                          return (
+                            <tr key={cat.id} className="hover:bg-gray-50 dark:hover:bg-zinc-750">
+                              <td className="p-2.5 font-mono font-bold text-blue-600 dark:text-blue-400">
+                                {cat.id}
+                              </td>
+                              <td className="p-2.5 font-medium text-gray-900 dark:text-zinc-100">
+                                {cat.name}
+                              </td>
+                              <td className="p-2.5 text-center font-mono">
+                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                  count > 0 ? 'bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300' : 'bg-gray-100 dark:bg-zinc-700 text-gray-500'
+                                }`}>
+                                  {count} เครื่อง
+                                </span>
+                              </td>
+                              <td className="p-2.5 text-right">
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteCategory(cat.id, cat.name)}
+                                  className="px-2 py-1 bg-red-50 hover:bg-red-100 dark:bg-red-950/40 text-red-600 dark:text-red-300 rounded text-[11px] font-bold cursor-pointer inline-flex items-center gap-1 border border-red-200 dark:border-red-900/50"
+                                  title="ตัดรายการนี้ออก"
+                                >
+                                  <Trash2 className="h-3 w-3" /> ตัดรายการออก
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {showCatDeptModal === 'department' && (
+                <div className="space-y-4">
+                  {/* Add New Dept Card */}
+                  <div className="p-3.5 bg-blue-50/60 dark:bg-blue-950/20 rounded-lg border border-blue-200 dark:border-blue-900/50 space-y-3">
+                    <span className="font-bold text-blue-900 dark:text-blue-300 block text-xs flex items-center gap-1.5">
+                      <Plus className="h-3.5 w-3.5" /> เพิ่มแผนกใหม่
+                    </span>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <input
+                        type="text"
+                        placeholder="รหัส เช่น DEP-11 (เว้นว่างเพื่อ auto)"
+                        value={newDeptCode}
+                        onChange={(e) => setNewDeptCode(e.target.value.toUpperCase())}
+                        className="rounded-md border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-2 text-xs text-gray-900 dark:text-zinc-100 font-mono"
+                      />
+                      <input
+                        type="text"
+                        placeholder="ชื่อแผนก เช่น ฝ่ายห้องควบคุมอัตโนมัติ..."
+                        value={newDeptName}
+                        onChange={(e) => setNewDeptName(e.target.value)}
+                        className="sm:col-span-2 rounded-md border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-2 text-xs text-gray-900 dark:text-zinc-100"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleAddDepartment}
+                      className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-md font-bold text-xs cursor-pointer flex items-center justify-center gap-1.5 shadow-xs"
+                    >
+                      <Plus className="h-3.5 w-3.5" /> บันทึกเพิ่มแผนก
+                    </button>
+                  </div>
+
+                  {/* List & Delete Table */}
+                  <div className="border border-gray-200 dark:border-zinc-700 rounded-lg overflow-hidden">
+                    <table className="w-full text-left border-collapse">
+                      <thead className="bg-gray-100 dark:bg-zinc-900 text-gray-600 dark:text-zinc-400 text-[11px] uppercase border-b border-gray-200 dark:border-zinc-700">
+                        <tr>
+                          <th className="p-2.5 font-bold">รหัสแผนก</th>
+                          <th className="p-2.5 font-bold">ชื่อแผนก</th>
+                          <th className="p-2.5 font-bold text-center">เครื่องจักรที่ผูก</th>
+                          <th className="p-2.5 font-bold text-right">ดำเนินการ</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-150 dark:divide-zinc-700 text-xs">
+                        {departmentsList.map(dept => {
+                          const count = machines.filter(m => m.departmentId === dept.id).length;
+                          return (
+                            <tr key={dept.id} className="hover:bg-gray-50 dark:hover:bg-zinc-750">
+                              <td className="p-2.5 font-mono font-bold text-blue-600 dark:text-blue-400">
+                                {dept.id}
+                              </td>
+                              <td className="p-2.5 font-medium text-gray-900 dark:text-zinc-100">
+                                {dept.name}
+                              </td>
+                              <td className="p-2.5 text-center font-mono">
+                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                  count > 0 ? 'bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300' : 'bg-gray-100 dark:bg-zinc-700 text-gray-500'
+                                }`}>
+                                  {count} เครื่อง
+                                </span>
+                              </td>
+                              <td className="p-2.5 text-right">
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteDepartment(dept.id, dept.name)}
+                                  className="px-2 py-1 bg-red-50 hover:bg-red-100 dark:bg-red-950/40 text-red-600 dark:text-red-300 rounded text-[11px] font-bold cursor-pointer inline-flex items-center gap-1 border border-red-200 dark:border-red-900/50"
+                                  title="ตัดรายการนี้ออก"
+                                >
+                                  <Trash2 className="h-3 w-3" /> ตัดรายการออก
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Modal Footer */}
+            <div className="p-4 bg-gray-50 dark:bg-zinc-850 border-t border-gray-200 dark:border-zinc-700 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setShowCatDeptModal(null)}
+                className="px-4 py-2 bg-gray-200 dark:bg-zinc-700 hover:bg-gray-300 dark:hover:bg-zinc-600 text-gray-800 dark:text-zinc-200 rounded-md font-bold text-xs cursor-pointer"
               >
                 ปิดหน้าต่าง
               </button>

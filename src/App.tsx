@@ -8,10 +8,11 @@ import {
   User, Machine, RepairRequest, WorkOrder, SparePart, 
   PreventiveMaintenance, MaintenanceSchedule, SpareTransaction, 
   SystemNotification, AuditLog, UserRole, LINEConfig, EmailConfig,
-  TelegramConfig, NotificationEventSettings, NotificationLog
+  TelegramConfig, NotificationEventSettings, NotificationLog, Department, MachineType
 } from './types';
 import {
-  INITIAL_USERS, DEPARTMENTS, INITIAL_MACHINES, INITIAL_SPARE_PARTS,
+  INITIAL_USERS, DEPARTMENTS, MACHINE_CATEGORIES, INITIAL_SPARE_CATEGORIES,
+  INITIAL_MACHINES, INITIAL_SPARE_PARTS,
   INITIAL_REPAIR_REQUESTS, INITIAL_WORK_ORDERS, INITIAL_PREVENTIVE_MAINTENANCE,
   INITIAL_MAINTENANCE_SCHEDULE, INITIAL_SPARE_TRANSACTIONS,
   INITIAL_NOTIFICATIONS, INITIAL_AUDIT_LOGS
@@ -63,6 +64,33 @@ const ensureUniqueEntities = <T extends { id: string }>(items: T[]): T[] => {
 export default function App() {
   // Global States
   const [users, setUsers] = useState<User[]>(INITIAL_USERS);
+  const [departments, setDepartments] = useState<Department[]>(() => {
+    try {
+      const saved = localStorage.getItem('cmms_departments');
+      if (saved) return JSON.parse(saved);
+    } catch (e) {
+      console.warn(e);
+    }
+    return DEPARTMENTS;
+  });
+  const [machineCategories, setMachineCategories] = useState<MachineType[]>(() => {
+    try {
+      const saved = localStorage.getItem('cmms_machine_categories');
+      if (saved) return JSON.parse(saved);
+    } catch (e) {
+      console.warn(e);
+    }
+    return MACHINE_CATEGORIES;
+  });
+  const [spareCategories, setSpareCategories] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('cmms_spare_categories');
+      if (saved) return JSON.parse(saved);
+    } catch (e) {
+      console.warn(e);
+    }
+    return INITIAL_SPARE_CATEGORIES;
+  });
   const [machines, setMachines] = useState<Machine[]>(INITIAL_MACHINES);
   const [repairRequests, setRepairRequests] = useState<RepairRequest[]>(INITIAL_REPAIR_REQUESTS);
   const [workOrders, setWorkOrders] = useState<WorkOrder[]>(INITIAL_WORK_ORDERS);
@@ -72,6 +100,36 @@ export default function App() {
   const [transactions, setTransactions] = useState<SpareTransaction[]>(INITIAL_SPARE_TRANSACTIONS);
   const [notifications, setNotifications] = useState<SystemNotification[]>(() => ensureUniqueEntities(INITIAL_NOTIFICATIONS));
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>(() => ensureUniqueEntities(INITIAL_AUDIT_LOGS));
+
+  const handleSetDepartments: React.Dispatch<React.SetStateAction<Department[]>> = (value) => {
+    setDepartments(prev => {
+      const next = typeof value === 'function' ? value(prev) : value;
+      try {
+        localStorage.setItem('cmms_departments', JSON.stringify(next));
+      } catch (e) {}
+      return next;
+    });
+  };
+
+  const handleSetMachineCategories: React.Dispatch<React.SetStateAction<MachineType[]>> = (value) => {
+    setMachineCategories(prev => {
+      const next = typeof value === 'function' ? value(prev) : value;
+      try {
+        localStorage.setItem('cmms_machine_categories', JSON.stringify(next));
+      } catch (e) {}
+      return next;
+    });
+  };
+
+  const handleSetSpareCategories: React.Dispatch<React.SetStateAction<string[]>> = (value) => {
+    setSpareCategories(prev => {
+      const next = typeof value === 'function' ? value(prev) : value;
+      try {
+        localStorage.setItem('cmms_spare_categories', JSON.stringify(next));
+      } catch (e) {}
+      return next;
+    });
+  };
 
   // Initialize and Sync Supabase & Firebase in background
   const refreshAllData = async () => {
@@ -820,6 +878,10 @@ export default function App() {
             <MachinesView
               machines={machines}
               setMachines={handleSetMachines}
+              departments={departments}
+              setDepartments={handleSetDepartments}
+              categories={machineCategories}
+              setCategories={handleSetMachineCategories}
               currentUserRole={currentUser.role}
               addAuditLog={addAuditLog}
               triggerNotification={triggerNotification}
@@ -831,6 +893,7 @@ export default function App() {
               requests={repairRequests}
               setRequests={handleSetRepairRequests}
               machines={machines}
+              departments={departments}
               users={users}
               currentUserRole={currentUser.role}
               currentUserName={currentUser.name}
@@ -871,6 +934,8 @@ export default function App() {
               setSpareParts={handleSetSpareParts}
               transactions={transactions}
               setTransactions={handleSetTransactions}
+              categories={spareCategories}
+              setCategories={handleSetSpareCategories}
               currentUserRole={currentUser.role}
               currentUserName={currentUser.name}
               addAuditLog={addAuditLog}
@@ -898,7 +963,7 @@ export default function App() {
               workOrders={workOrders}
               repairRequests={repairRequests}
               machines={machines}
-              departments={DEPARTMENTS}
+              departments={departments}
               users={users}
             />
           )}
