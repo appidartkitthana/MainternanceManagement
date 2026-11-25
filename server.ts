@@ -14,12 +14,12 @@ async function startServer() {
     res.json({ status: "ok" });
   });
 
-  // Proxy to Telegram Bot / Webhook if needed (or direct client-side fetch)
-  app.get("/api/supabase-status", (req, res) => {
-    res.json({ 
-      provider: "Supabase PostgreSQL Live", 
+  app.get("/api/firebase-status", (req, res) => {
+    res.json({
+      provider: "Firebase Cloud Firestore",
       status: "connected",
-      url: "https://btrbgqysvsjtfmxlppvo.supabase.co" 
+      projectId: "gen-lang-client-0335532868",
+      databaseId: "ai-studio-maintenancemanag-c128d3bd-6eff-4ed5-9679-32f3e4c4ca26"
     });
   });
 

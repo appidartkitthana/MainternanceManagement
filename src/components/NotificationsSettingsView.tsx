@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   Mail, 
   ShieldCheck, 
@@ -92,6 +92,31 @@ export default function NotificationsSettingsView({
   const [rcptEm, setRcptEm] = useState(emailConfig.recipientEmails);
   const [emailEnabled, setEmailEnabled] = useState(emailConfig.isEnabled);
   const [sendingEmailTest, setSendingEmailTest] = useState(false);
+
+  // Sync form states when Firebase-backed config props update
+  useEffect(() => {
+    setTgEnabled(telegramConfig.isEnabled);
+    setTgBotToken(telegramConfig.botToken || '');
+    setTgChatId(telegramConfig.chatId || '');
+    setTgGroupName(telegramConfig.groupName || '');
+  }, [telegramConfig]);
+
+  useEffect(() => {
+    setApiMode(lineConfig.apiMode || 'notify');
+    setLineToken(lineConfig.token || '');
+    setLineGrp(lineConfig.recipientGroup || '');
+    setChannelAccessToken(lineConfig.channelAccessToken || '');
+    setToUserIdOrGroupId(lineConfig.toUserIdOrGroupId || '');
+    setLineEnabled(lineConfig.isEnabled);
+  }, [lineConfig]);
+
+  useEffect(() => {
+    setSmtpSrvr(emailConfig.smtpServer);
+    setSmtpPrt(emailConfig.smtpPort.toString());
+    setSndrEm(emailConfig.senderEmail);
+    setRcptEm(emailConfig.recipientEmails);
+    setEmailEnabled(emailConfig.isEnabled);
+  }, [emailConfig]);
 
   // Simulator Controls
   const [previewPlatform, setPreviewPlatform] = useState<'telegram' | 'line'>('telegram');

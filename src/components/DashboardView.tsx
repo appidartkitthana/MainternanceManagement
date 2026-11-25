@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  * 
  * CMMS Executive & Operational Dashboard
- * 100% Real-Time Data Driven from Supabase PostgreSQL Database.
+ * 100% Real-Time Data Driven from Firebase Cloud Firestore Database.
  */
 
 import React, { useMemo, useState } from 'react';
@@ -20,7 +20,7 @@ import {
   ArrowRight, Database, RefreshCw, Zap, PlusCircle, CheckCircle2, 
   Package, ChevronRight, AlertOctagon, TrendingUp, Cpu, Flame, Layers
 } from 'lucide-react';
-import { SUPABASE_URL } from '../lib/supabaseClient';
+import { FIREBASE_CONFIG_INFO } from '../lib/firebase';
 
 interface DashboardViewProps {
   machines: Machine[];
@@ -56,9 +56,9 @@ export default function DashboardView({
       setIsRefreshing(true);
       try {
         await onRefreshData();
-        triggerNotification('ซิงค์ข้อมูลสำเร็จ', 'อัปเดตข้อมูลสดล่าสุดจาก Supabase PostgreSQL เรียบร้อย', 'success');
+        triggerNotification('ซิงค์ข้อมูลสำเร็จ', 'อัปเดตข้อมูลสดล่าสุดจาก Firebase Cloud Firestore เรียบร้อย', 'success');
       } catch (err: any) {
-        triggerNotification('เกิดข้อผิดพลาด', err.message || 'ไม่สามารถเชื่อมต่อฐานข้อมูลได้', 'danger');
+        triggerNotification('เกิดข้อผิดพลาด', err.message || 'ไม่สามารถเชื่อมต่อฐานข้อมูล Firebase ได้', 'danger');
       } finally {
         setIsRefreshing(false);
       }
@@ -66,7 +66,7 @@ export default function DashboardView({
   };
 
   // -------------------------------------------------------------
-  // DYNAMIC COMPUTED TELEMETRY & KPIS (100% REAL FROM SUPABASE)
+  // DYNAMIC COMPUTED TELEMETRY & KPIS (100% REAL FROM FIREBASE)
   // -------------------------------------------------------------
   const stats = useMemo(() => {
     const todayStr = new Date().toISOString().slice(0, 10);
@@ -294,22 +294,24 @@ export default function DashboardView({
   return (
     <div className="space-y-6 font-sans" id="cmms-live-dashboard">
 
-      {/* SUPABASE POSTGRESQL LIVE CLOUD ENGINE STATUS BAR */}
-      <div className="bg-gradient-to-r from-slate-900 via-zinc-900 to-blue-950/80 border border-emerald-500/30 rounded-lg p-4 shadow-md text-zinc-100 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+      {/* FIREBASE CLOUD FIRESTORE LIVE ENGINE STATUS BAR */}
+      <div className="bg-gradient-to-r from-slate-900 via-zinc-900 to-amber-950/60 border border-amber-500/30 rounded-lg p-4 shadow-md text-zinc-100 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div className="flex items-center gap-3">
-          <div className="p-2.5 bg-emerald-500/20 text-emerald-400 rounded-lg border border-emerald-500/40">
-            <Zap className="h-5 w-5 animate-pulse" />
+          <div className="p-2.5 bg-amber-500/20 text-amber-400 rounded-lg border border-amber-500/40">
+            <Flame className="h-5 w-5 animate-pulse" />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <span className="font-mono font-bold text-sm text-white tracking-wide">SUPABASE POSTGRESQL LIVE CLOUD</span>
+              <span className="font-mono font-bold text-sm text-white tracking-wide">FIREBASE CLOUD FIRESTORE LIVE</span>
               <span className="bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-[10px] px-2 py-0.5 rounded-full font-bold flex items-center gap-1 font-mono">
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-ping"></span>
-                LIVE REALTIME
+                100% REALTIME SYNC
               </span>
             </div>
             <div className="text-zinc-400 font-mono text-[11px] mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1">
-              <span>Host: <strong className="text-zinc-200">{SUPABASE_URL.replace('https://', '')}</strong></span>
+              <span>Project: <strong className="text-zinc-200">{FIREBASE_CONFIG_INFO.projectId}</strong></span>
+              <span>•</span>
+              <span>DB: <strong className="text-amber-300">{FIREBASE_CONFIG_INFO.databaseId.slice(0, 28)}...</strong></span>
               <span>•</span>
               <span>สินทรัพย์สด: <strong className="text-emerald-300 font-mono">{machines.length} เครื่องจักร</strong></span>
               <span>•</span>
@@ -325,9 +327,9 @@ export default function DashboardView({
             onClick={handleManualRefresh}
             disabled={isRefreshing}
             className="px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 rounded-md font-medium text-xs flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
-            title="ดึงข้อมูลสดล่าสุดจาก Supabase"
+            title="ดึงข้อมูลสดล่าสุดจาก Firebase Cloud Firestore"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin text-emerald-400' : ''}`} />
+            <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin text-amber-400' : ''}`} />
             <span>{isRefreshing ? 'กำลังซิงค์...' : 'รีเฟรชข้อมูลสด'}</span>
           </button>
 
@@ -652,7 +654,7 @@ export default function DashboardView({
           <div className="divide-y divide-gray-100 dark:divide-zinc-700/60 text-xs">
             {recentTickets.length === 0 ? (
               <div className="p-6 text-center text-gray-400">
-                ยังไม่มีข้อมูลงานแจ้งซ่อมในระบบ Supabase
+                ยังไม่มีข้อมูลงานแจ้งซ่อมในระบบ Firebase Cloud Firestore
               </div>
             ) : (
               recentTickets.map(req => {

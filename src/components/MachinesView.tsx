@@ -105,22 +105,14 @@ export default function MachinesView({
   const [uploadError, setUploadError] = useState('');
   const [isUploading, setIsUploading] = useState(false);
 
-  // Categories & Departments lookup
+  // Categories & Departments lookup (synced 100% via Firebase props from App)
   const [categoriesList, setCategoriesList] = useState<MachineType[]>(() => {
     if (propCategories && propCategories.length > 0) return propCategories;
-    try {
-      const saved = localStorage.getItem('cmms_machine_categories');
-      if (saved) return JSON.parse(saved);
-    } catch (e) {}
     return MACHINE_CATEGORIES;
   });
 
   const [departmentsList, setDepartmentsList] = useState<Department[]>(() => {
     if (propDepartments && propDepartments.length > 0) return propDepartments;
-    try {
-      const saved = localStorage.getItem('cmms_departments');
-      if (saved) return JSON.parse(saved);
-    } catch (e) {}
     return DEPARTMENTS;
   });
 
@@ -139,17 +131,11 @@ export default function MachinesView({
   const updateCategories = (newCats: MachineType[]) => {
     setCategoriesList(newCats);
     if (propSetCategories) propSetCategories(newCats);
-    try {
-      localStorage.setItem('cmms_machine_categories', JSON.stringify(newCats));
-    } catch (e) {}
   };
 
   const updateDepartments = (newDepts: Department[]) => {
     setDepartmentsList(newDepts);
     if (propSetDepartments) propSetDepartments(newDepts);
-    try {
-      localStorage.setItem('cmms_departments', JSON.stringify(newDepts));
-    } catch (e) {}
   };
 
   const getCategoryName = (tId: string) => {

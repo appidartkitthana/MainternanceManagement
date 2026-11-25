@@ -2,7 +2,7 @@
  * @license
  * SPDX-License-Identifier: Apache-2.0
  * 
- * CMMS Unified Database Client (Supabase & Cloud Firestore Integration)
+ * CMMS Unified Database Client (100% Firebase Cloud Firestore Integration)
  * Ensures Single Source of Truth for Machines, Master Data, Repair Requests,
  * Work Orders, PM Plans, and Storage.
  */

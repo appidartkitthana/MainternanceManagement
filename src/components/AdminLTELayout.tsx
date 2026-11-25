@@ -48,7 +48,7 @@ export default function AdminLTELayout({
     { id: 'reports', label: 'สถิติ MTTR / MTBF', icon: FileSpreadsheet, minRole: 'User' },
     { id: 'users', label: 'ช่างซ่อม & บัญชีผู้ใช้', icon: User, minRole: 'Admin' },
     { id: 'notifications', label: 'แจ้งเตือน Telegram / LINE', icon: Bell, minRole: 'Supervisor' },
-    { id: 'schema', label: 'ERD / SQL Engine', icon: Database, minRole: 'User' }
+    { id: 'schema', label: 'Firebase Firestore Engine', icon: Database, minRole: 'User' }
   ];
 
   const hasAccess = (itemMinRole: string) => {

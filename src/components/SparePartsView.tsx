@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { SparePart, SpareTransaction, UserRole } from '../types';
 import { Settings, Search, PlusCircle, MinusCircle, ShieldAlert, Logs, Archive, RefreshCcw, Tag, Trash2, Plus } from 'lucide-react';
 import { INITIAL_SPARE_CATEGORIES } from '../data/mockData';
@@ -37,26 +37,21 @@ export default function SparePartsView({
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState('');
   const [activeTab, setActiveTab] = useState<'inventory' | 'history'>('inventory');
   
-  // Category list state synced with localStorage and optional props
+  // Category list state synced 100% via Firebase props from App
   const [categories, setCategoriesState] = useState<string[]>(() => {
     if (propCategories && propCategories.length > 0) return propCategories;
-    try {
-      const saved = localStorage.getItem('cmms_spare_categories');
-      if (saved) return JSON.parse(saved);
-    } catch (e) {
-      console.warn(e);
-    }
     return INITIAL_SPARE_CATEGORIES;
   });
+
+  useEffect(() => {
+    if (propCategories && propCategories.length > 0) {
+      setCategoriesState(propCategories);
+    }
+  }, [propCategories]);
 
   const updateCategories = (newCats: string[]) => {
     setCategoriesState(newCats);
     if (propSetCategories) propSetCategories(newCats);
-    try {
-      localStorage.setItem('cmms_spare_categories', JSON.stringify(newCats));
-    } catch (e) {
-      console.warn(e);
-    }
   };
 
   // Category Manager Modal state

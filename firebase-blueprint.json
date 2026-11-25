@@ -16,23 +16,53 @@
       },
       "required": ["id", "username", "name", "role", "isActive"]
     },
+    "MachineType": {
+      "title": "MachineType",
+      "description": "Machine category master data",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "code": { "type": "string" }
+      },
+      "required": ["id", "name", "code"]
+    },
+    "Department": {
+      "title": "Department",
+      "description": "Plant department master data",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "code": { "type": "string" }
+      },
+      "required": ["id", "name", "code"]
+    },
     "Machine": {
       "title": "Machine",
       "description": "Industrial machine equipment description",
       "type": "object",
       "properties": {
         "id": { "type": "string" },
-        "code": { "type": "string" },
         "name": { "type": "string" },
-        "type": { "type": "string" },
+        "typeId": { "type": "string" },
+        "categoryName": { "type": "string" },
+        "departmentId": { "type": "string" },
+        "departmentName": { "type": "string" },
         "location": { "type": "string" },
-        "status": { "type": "string", "enum": ["Operational", "Under Maintenance", "Breakdown"] },
-        "department": { "type": "string" },
-        "installDate": { "type": "string" },
-        "criticality": { "type": "string", "enum": ["High", "Medium", "Low"] },
-        "imageUrl": { "type": "string" }
+        "brand": { "type": "string" },
+        "model": { "type": "string" },
+        "serialNumber": { "type": "string" },
+        "startDate": { "type": "string" },
+        "imageUrl": { "type": "string" },
+        "status": { "type": "string", "enum": ["Operational", "Repairing", "Breakdown", "Decommissioned"] },
+        "isActive": { "type": "boolean" },
+        "isLeased": { "type": "boolean" },
+        "currentCustomer": { "type": "string" },
+        "currentSite": { "type": "string" },
+        "rentalHistory": { "type": "array" }
       },
-      "required": ["id", "code", "name", "status"]
+      "required": ["id", "name", "typeId", "departmentId", "status"]
     },
     "RepairRequest": {
       "title": "RepairRequest",
@@ -40,18 +70,22 @@
       "type": "object",
       "properties": {
         "id": { "type": "string" },
-        "ticketNo": { "type": "string" },
+        "requestDate": { "type": "string" },
+        "requestTime": { "type": "string" },
+        "requesterName": { "type": "string" },
+        "departmentId": { "type": "string" },
         "machineId": { "type": "string" },
-        "requester": { "type": "string" },
-        "department": { "type": "string" },
-        "description": { "type": "string" },
+        "symptom": { "type": "string" },
         "priority": { "type": "string", "enum": ["Critical", "High", "Medium", "Low"] },
-        "status": { "type": "string", "enum": ["Pending", "Assigned", "In Progress", "Completed", "Cancelled"] },
-        "reportedAt": { "type": "string" },
-        "completedAt": { "type": "string" },
-        "failureType": { "type": "string" }
+        "status": { "type": "string", "enum": ["รอรับงาน", "กำลังดำเนินการ", "เสร็จสิ้น", "ยกเลิก"] },
+        "statusDetailed": { "type": "string" },
+        "assignedTechnicianName": { "type": "string" },
+        "attachmentUrl": { "type": "string" },
+        "attachmentType": { "type": "string" },
+        "commentsList": { "type": "array" },
+        "attachmentsList": { "type": "array" }
       },
-      "required": ["id", "ticketNo", "machineId", "requester", "priority", "status", "reportedAt"]
+      "required": ["id", "requestDate", "requesterName", "machineId", "priority", "status"]
     },
     "WorkOrder": {
       "title": "WorkOrder",
@@ -59,20 +93,26 @@
       "type": "object",
       "properties": {
         "id": { "type": "string" },
-        "orderNo": { "type": "string" },
         "requestId": { "type": "string" },
-        "technician": { "type": "string" },
-        "status": { "type": "string", "enum": ["Draft", "Assigned", "In Progress", "Completed"] },
         "startDate": { "type": "string" },
+        "startTime": { "type": "string" },
         "endDate": { "type": "string" },
+        "endTime": { "type": "string" },
+        "responsibleTechId": { "type": "string" },
+        "technicianTeam": { "type": "array" },
+        "symptomDiagnosed": { "type": "string" },
+        "causeAnalysis": { "type": "string" },
+        "solutionDetails": { "type": "string" },
+        "repairResult": { "type": "string" },
+        "usedSpareParts": { "type": "array" },
         "manHours": { "type": "number" },
-        "actionTaken": { "type": "string" },
         "totalSpareCost": { "type": "number" },
         "otherCost": { "type": "number" },
-        "notes": { "type": "string" },
-        "usedSpares": { "type": "array" }
+        "statusDetailed": { "type": "string" },
+        "commentsList": { "type": "array" },
+        "attachmentsList": { "type": "array" }
       },
-      "required": ["id", "orderNo", "requestId", "status"]
+      "required": ["id", "requestId", "startDate", "responsibleTechId"]
     },
     "SparePart": {
       "title": "SparePart",
@@ -80,16 +120,14 @@
       "type": "object",
       "properties": {
         "id": { "type": "string" },
-        "code": { "type": "string" },
         "name": { "type": "string" },
         "category": { "type": "string" },
-        "stock": { "type": "number" },
-        "minStock": { "type": "number" },
-        "price": { "type": "number" },
+        "quantity": { "type": "number" },
+        "minQuantity": { "type": "number" },
         "unit": { "type": "string" },
-        "location": { "type": "string" }
+        "unitPrice": { "type": "number" }
       },
-      "required": ["id", "code", "name", "stock", "price"]
+      "required": ["id", "name", "quantity", "unitPrice"]
     },
     "PreventiveMaintenance": {
       "title": "PreventiveMaintenance",
@@ -98,14 +136,15 @@
       "properties": {
         "id": { "type": "string" },
         "machineId": { "type": "string" },
-        "taskName": { "type": "string" },
+        "planName": { "type": "string" },
         "frequency": { "type": "string" },
-        "description": { "type": "string" },
-        "lastDone": { "type": "string" },
-        "nextDue": { "type": "string" },
+        "frequencyDays": { "type": "number" },
+        "lastDoneDate": { "type": "string" },
+        "nextDueDate": { "type": "string" },
+        "assignedTeam": { "type": "string" },
         "checklist": { "type": "array" }
       },
-      "required": ["id", "machineId", "taskName", "frequency", "nextDue"]
+      "required": ["id", "machineId", "planName", "frequency", "nextDueDate"]
     },
     "MaintenanceSchedule": {
       "title": "MaintenanceSchedule",
@@ -113,15 +152,14 @@
       "type": "object",
       "properties": {
         "id": { "type": "string" },
-        "planId": { "type": "string" },
-        "machineId": { "type": "string" },
+        "pmId": { "type": "string" },
         "scheduledDate": { "type": "string" },
-        "status": { "type": "string", "enum": ["Scheduled", "Completed", "Overdue", "Skipped"] },
-        "assignedTo": { "type": "string" },
-        "doneAt": { "type": "string" },
+        "status": { "type": "string", "enum": ["Pending", "Completed", "Missed"] },
+        "doneDate": { "type": "string" },
+        "doneBy": { "type": "string" },
         "notes": { "type": "string" }
       },
-      "required": ["id", "planId", "machineId", "scheduledDate", "status"]
+      "required": ["id", "pmId", "scheduledDate", "status"]
     },
     "SpareTransaction": {
       "title": "SpareTransaction",
@@ -130,13 +168,14 @@
       "properties": {
         "id": { "type": "string" },
         "partId": { "type": "string" },
-        "type": { "type": "string", "enum": ["IN", "OUT"] },
+        "transactionType": { "type": "string", "enum": ["IN", "OUT"] },
         "quantity": { "type": "number" },
-        "referenceId": { "type": "string" },
-        "timestamp": { "type": "string" },
-        "operator": { "type": "string" }
+        "date": { "type": "string" },
+        "referenceNo": { "type": "string" },
+        "recordedBy": { "type": "string" },
+        "remarks": { "type": "string" }
       },
-      "required": ["id", "partId", "type", "quantity", "timestamp", "operator"]
+      "required": ["id", "partId", "transactionType", "quantity", "date", "recordedBy"]
     },
     "SystemNotification": {
       "title": "SystemNotification",
@@ -149,9 +188,26 @@
         "type": { "type": "string", "enum": ["info", "success", "warning", "danger"] },
         "timestamp": { "type": "string" },
         "isRead": { "type": "boolean" },
-        "link": { "type": "string" }
+        "linkTo": { "type": "string" }
       },
       "required": ["id", "title", "message", "type", "timestamp", "isRead"]
+    },
+    "NotificationLog": {
+      "title": "NotificationLog",
+      "description": "External notification dispatch log (Telegram, LINE, Email)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "workOrderId": { "type": "string" },
+        "channel": { "type": "string", "enum": ["telegram", "line", "email"] },
+        "eventType": { "type": "string" },
+        "recipient": { "type": "string" },
+        "message": { "type": "string" },
+        "status": { "type": "string", "enum": ["success", "failed", "retrying"] },
+        "sentAt": { "type": "string" },
+        "retryCount": { "type": "number" }
+      },
+      "required": ["id", "channel", "eventType", "recipient", "status", "sentAt"]
     },
     "AuditLog": {
       "title": "AuditLog",
@@ -159,19 +215,37 @@
       "type": "object",
       "properties": {
         "id": { "type": "string" },
-        "user": { "type": "string" },
-        "role": { "type": "string" },
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "userRole": { "type": "string" },
         "action": { "type": "string" },
         "timestamp": { "type": "string" },
         "details": { "type": "string" }
       },
-      "required": ["id", "user", "role", "action", "timestamp"]
+      "required": ["id", "userName", "userRole", "action", "timestamp"]
+    },
+    "AppSetting": {
+      "title": "AppSetting",
+      "description": "Application configuration documents (Telegram, LINE, Email, Event toggles, Spare Categories)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" }
+      },
+      "required": ["id"]
     }
   },
   "firestore": {
     "users/{userId}": {
       "schema": "User",
       "description": "Profiles for plant workforce"
+    },
+    "categories/{categoryId}": {
+      "schema": "MachineType",
+      "description": "Machine category master data"
+    },
+    "departments/{departmentId}": {
+      "schema": "Department",
+      "description": "Plant departments master data"
     },
     "machines/{machineId}": {
       "schema": "Machine",
@@ -205,9 +279,17 @@
       "schema": "SystemNotification",
       "description": "Live global system alerts"
     },
+    "notification_logs/{logId}": {
+      "schema": "NotificationLog",
+      "description": "Telegram, LINE, and Email dispatch logs"
+    },
     "audit_logs/{logId}": {
       "schema": "AuditLog",
       "description": "Log of user interactions and state modifications"
+    },
+    "app_settings/{settingId}": {
+      "schema": "AppSetting",
+      "description": "Persisted configuration for Telegram, LINE, Email, Event Settings, and Spare Categories"
     }
   }
 }

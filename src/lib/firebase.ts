@@ -1,209 +1,176 @@
 import { initializeApp } from 'firebase/app';
-import { 
-  getFirestore, 
-  collection, 
-  getDocs, 
-  setDoc, 
+import { getAuth } from 'firebase/auth';
+import {
+  getFirestore,
+  collection,
+  getDocs,
+  getDoc,
+  getDocFromServer,
+  setDoc,
   deleteDoc,
-  doc, 
+  doc,
   writeBatch,
   query,
-  limit
+  limit,
+  onSnapshot,
+  Unsubscribe
 } from 'firebase/firestore';
-import { 
-  User, Machine, MachineType, Department, RepairRequest, WorkOrder, SparePart, 
-  PreventiveMaintenance, MaintenanceSchedule, SpareTransaction, 
-  SystemNotification, AuditLog 
-} from '../types';
+import firebaseConfig from '../../firebase-applet-config.json';
 import {
-  INITIAL_USERS, MACHINE_CATEGORIES, DEPARTMENTS, INITIAL_MACHINES, INITIAL_SPARE_PARTS,
-  INITIAL_REPAIR_REQUESTS, INITIAL_WORK_ORDERS, INITIAL_PREVENTIVE_MAINTENANCE,
-  INITIAL_MAINTENANCE_SCHEDULE, INITIAL_SPARE_TRANSACTIONS,
-  INITIAL_NOTIFICATIONS, INITIAL_AUDIT_LOGS
+  INITIAL_USERS,
+  MACHINE_CATEGORIES,
+  DEPARTMENTS,
+  INITIAL_SPARE_CATEGORIES,
+  INITIAL_MACHINES,
+  INITIAL_SPARE_PARTS,
+  INITIAL_REPAIR_REQUESTS,
+  INITIAL_WORK_ORDERS,
+  INITIAL_PREVENTIVE_MAINTENANCE,
+  INITIAL_MAINTENANCE_SCHEDULE,
+  INITIAL_SPARE_TRANSACTIONS,
+  INITIAL_NOTIFICATIONS,
+  INITIAL_AUDIT_LOGS
 } from '../data/mockData';
 
-// Firebase Configuration from firebase-applet-config.json
-const firebaseConfig = {
-  apiKey: "AIzaSyB86x0lyan5oqTS6msamN3q8D_CSwkjung",
-  authDomain: "gen-lang-client-0335532868.firebaseapp.com",
-  projectId: "gen-lang-client-0335532868",
-  storageBucket: "gen-lang-client-0335532868.firebasestorage.app",
-  messagingSenderId: "317251357265",
-  appId: "1:317251357265:web:e3b5d9cc9e2690fe25c670"
+// Initialize Firebase App, Auth, and Firestore using firebase-applet-config.json
+const app = initializeApp(firebaseConfig);
+export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const auth = getAuth(app);
+
+export const FIREBASE_CONFIG_INFO = {
+  projectId: firebaseConfig.projectId,
+  databaseId: firebaseConfig.firestoreDatabaseId,
+  authDomain: firebaseConfig.authDomain,
+  storageBucket: firebaseConfig.storageBucket
 };
 
-const databaseId = "ai-studio-maintenancemanag-c128d3bd-6eff-4ed5-9679-32f3e4c4ca26";
+export enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
 
-// Initialize Firebase
-const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, databaseId);
+export interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+    providerInfo?: {
+      providerId?: string | null;
+      email?: string | null;
+    }[];
+  };
+}
+
+export function handleFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null
+): never {
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+      emailVerified: auth.currentUser?.emailVerified,
+      isAnonymous: auth.currentUser?.isAnonymous,
+      tenantId: auth.currentUser?.tenantId,
+      providerInfo:
+        auth.currentUser?.providerData?.map((provider) => ({
+          providerId: provider.providerId,
+          email: provider.email,
+        })) || [],
+    },
+    operationType,
+    path,
+  };
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
 
 /**
- * Seeding helper to populate Firebase Firestore with default industrial mock data on first launch
+ * Startup connection validation using getDocFromServer
  */
-export async function seedDatabaseIfEmpty() {
+export async function testConnection(): Promise<void> {
   try {
-    console.log('[Firebase] Checking database status for auto-seeding...');
-    
-    // Check users
-    const usersCol = collection(db, 'users');
-    const userSnap = await getDocs(query(usersCol, limit(1)));
-    if (userSnap.empty) {
-      console.log('[Firebase] Seeding users collection...');
-      const batch = writeBatch(db);
-      INITIAL_USERS.forEach((item) => {
-        const ref = doc(usersCol, item.id);
-        batch.set(ref, item);
-      });
-      await batch.commit();
+    await getDocFromServer(doc(db, 'test', 'connection'));
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('the client is offline')) {
+      console.error('Please check your Firebase configuration.');
     }
+  }
+}
 
-    // Check categories
-    const catCol = collection(db, 'categories');
-    const catSnap = await getDocs(query(catCol, limit(1)));
-    if (catSnap.empty) {
-      console.log('[Firebase] Seeding categories...');
-      const batch = writeBatch(db);
-      MACHINE_CATEGORIES.forEach((item) => {
-        const ref = doc(catCol, item.id);
-        batch.set(ref, item);
-      });
-      await batch.commit();
-    }
+// Run startup connection check immediately
+testConnection();
 
-    // Check departments
-    const deptCol = collection(db, 'departments');
-    const deptSnap = await getDocs(query(deptCol, limit(1)));
-    if (deptSnap.empty) {
-      console.log('[Firebase] Seeding departments...');
-      const batch = writeBatch(db);
-      DEPARTMENTS.forEach((item) => {
-        const ref = doc(deptCol, item.id);
-        batch.set(ref, item);
-      });
-      await batch.commit();
-    }
+/**
+ * Detailed connection test for UI status & diagnostics
+ */
+export async function testFirebaseConnection(): Promise<{
+  connected: boolean;
+  latencyMs: number;
+  collectionsFound: string[];
+  projectId: string;
+  databaseId: string;
+  error?: string;
+}> {
+  const start = Date.now();
+  try {
+    await getDocFromServer(doc(db, 'test', 'connection'));
+    const collectionsToCheck = [
+      'users',
+      'categories',
+      'departments',
+      'machines',
+      'parts',
+      'repair_requests',
+      'work_orders',
+      'pm_plans',
+      'pm_schedules',
+      'spare_transactions',
+      'notifications',
+      'notification_logs',
+      'audit_logs',
+      'app_settings',
+    ];
 
-    // Check machines
-    const machinesCol = collection(db, 'machines');
-    const machineSnap = await getDocs(query(machinesCol, limit(1)));
-    if (machineSnap.empty) {
-      console.log('[Firebase] Seeding machines collection...');
-      const batch = writeBatch(db);
-      INITIAL_MACHINES.forEach((item) => {
-        const ref = doc(machinesCol, item.id);
-        batch.set(ref, item);
-      });
-      await batch.commit();
-    }
+    const checks = await Promise.all(
+      collectionsToCheck.map(async (colName) => {
+        try {
+          const snap = await getDocs(query(collection(db, colName), limit(1)));
+          return snap.empty ? null : colName;
+        } catch {
+          return null;
+        }
+      })
+    );
 
-    // Check spare parts
-    const partsCol = collection(db, 'parts');
-    const partsSnap = await getDocs(query(partsCol, limit(1)));
-    if (partsSnap.empty) {
-      console.log('[Firebase] Seeding spare parts collection...');
-      const batch = writeBatch(db);
-      INITIAL_SPARE_PARTS.forEach((item) => {
-        const ref = doc(partsCol, item.id);
-        batch.set(ref, item);
-      });
-      await batch.commit();
-    }
-
-    // Check repair requests
-    const repairCol = collection(db, 'repair_requests');
-    const repairSnap = await getDocs(query(repairCol, limit(1)));
-    if (repairSnap.empty) {
-      console.log('[Firebase] Seeding repair requests...');
-      const batch = writeBatch(db);
-      INITIAL_REPAIR_REQUESTS.forEach((item) => {
-        const ref = doc(repairCol, item.id);
-        batch.set(ref, item);
-      });
-      await batch.commit();
-    }
-
-    // Check work orders
-    const woCol = collection(db, 'work_orders');
-    const woSnap = await getDocs(query(woCol, limit(1)));
-    if (woSnap.empty) {
-      console.log('[Firebase] Seeding work orders...');
-      const batch = writeBatch(db);
-      INITIAL_WORK_ORDERS.forEach((item) => {
-        const ref = doc(woCol, item.id);
-        batch.set(ref, item);
-      });
-      await batch.commit();
-    }
-
-    // Check pm plans
-    const pmPlansCol = collection(db, 'pm_plans');
-    const pmPlansSnap = await getDocs(query(pmPlansCol, limit(1)));
-    if (pmPlansSnap.empty) {
-      console.log('[Firebase] Seeding PM plans...');
-      const batch = writeBatch(db);
-      INITIAL_PREVENTIVE_MAINTENANCE.forEach((item) => {
-        const ref = doc(pmPlansCol, item.id);
-        batch.set(ref, item);
-      });
-      await batch.commit();
-    }
-
-    // Check pm schedules
-    const pmSchedCol = collection(db, 'pm_schedules');
-    const pmSchedSnap = await getDocs(query(pmSchedCol, limit(1)));
-    if (pmSchedSnap.empty) {
-      console.log('[Firebase] Seeding PM schedules...');
-      const batch = writeBatch(db);
-      INITIAL_MAINTENANCE_SCHEDULE.forEach((item) => {
-        const ref = doc(pmSchedCol, item.id);
-        batch.set(ref, item);
-      });
-      await batch.commit();
-    }
-
-    // Check transactions
-    const transCol = collection(db, 'spare_transactions');
-    const transSnap = await getDocs(query(transCol, limit(1)));
-    if (transSnap.empty) {
-      console.log('[Firebase] Seeding spare transactions...');
-      const batch = writeBatch(db);
-      INITIAL_SPARE_TRANSACTIONS.forEach((item) => {
-        const ref = doc(transCol, item.id);
-        batch.set(ref, item);
-      });
-      await batch.commit();
-    }
-
-    // Check audit logs
-    const logsCol = collection(db, 'audit_logs');
-    const logsSnap = await getDocs(query(logsCol, limit(1)));
-    if (logsSnap.empty) {
-      console.log('[Firebase] Seeding audit logs...');
-      const batch = writeBatch(db);
-      INITIAL_AUDIT_LOGS.forEach((item) => {
-        const ref = doc(logsCol, item.id);
-        batch.set(ref, item);
-      });
-      await batch.commit();
-    }
-
-    // Check notifications
-    const notifyCol = collection(db, 'notifications');
-    const notifySnap = await getDocs(query(notifyCol, limit(1)));
-    if (notifySnap.empty) {
-      console.log('[Firebase] Seeding initial notifications...');
-      const batch = writeBatch(db);
-      INITIAL_NOTIFICATIONS.forEach((item) => {
-        const ref = doc(notifyCol, item.id);
-        batch.set(ref, item);
-      });
-      await batch.commit();
-    }
-
-    console.log('[Firebase] Completed all seeding checks successfully.');
-  } catch (err) {
-    console.error('[Firebase] Failed to seed database:', err);
+    const collectionsFound = checks.filter((c): c is string => Boolean(c));
+    return {
+      connected: true,
+      latencyMs: Date.now() - start,
+      collectionsFound,
+      projectId: firebaseConfig.projectId,
+      databaseId: firebaseConfig.firestoreDatabaseId,
+    };
+  } catch (err: any) {
+    return {
+      connected: false,
+      latencyMs: Date.now() - start,
+      collectionsFound: [],
+      projectId: firebaseConfig.projectId,
+      databaseId: firebaseConfig.firestoreDatabaseId,
+      error: err?.message || 'Firebase connection failed',
+    };
   }
 }
 
@@ -231,6 +198,120 @@ export function cleanFirestoreData<T>(data: T): T {
 }
 
 /**
+ * Seeding helper to populate Firebase Firestore with default industrial data on first launch
+ */
+export async function seedDatabaseIfEmpty(): Promise<void> {
+  try {
+    const seedCollection = async <T extends { id: string }>(collectionName: string, items: T[]) => {
+      const colRef = collection(db, collectionName);
+      const snap = await getDocs(query(colRef, limit(1)));
+      if (snap.empty && items.length > 0) {
+        const batch = writeBatch(db);
+        items.forEach((item) => {
+          const ref = doc(colRef, item.id);
+          batch.set(ref, cleanFirestoreData(item));
+        });
+        await batch.commit();
+      }
+    };
+
+    await Promise.all([
+      seedCollection('users', INITIAL_USERS),
+      seedCollection('categories', MACHINE_CATEGORIES),
+      seedCollection('departments', DEPARTMENTS),
+      seedCollection('machines', INITIAL_MACHINES),
+      seedCollection('parts', INITIAL_SPARE_PARTS),
+      seedCollection('repair_requests', INITIAL_REPAIR_REQUESTS),
+      seedCollection('work_orders', INITIAL_WORK_ORDERS),
+      seedCollection('pm_plans', INITIAL_PREVENTIVE_MAINTENANCE),
+      seedCollection('pm_schedules', INITIAL_MAINTENANCE_SCHEDULE),
+      seedCollection('spare_transactions', INITIAL_SPARE_TRANSACTIONS),
+      seedCollection('audit_logs', INITIAL_AUDIT_LOGS),
+      seedCollection('notifications', INITIAL_NOTIFICATIONS),
+    ]);
+
+    // Seed default spare_categories setting document if empty
+    const spareCatRef = doc(db, 'app_settings', 'spare_categories');
+    const spareCatSnap = await getDoc(spareCatRef);
+    if (!spareCatSnap.exists()) {
+      await setDoc(spareCatRef, {
+        id: 'spare_categories',
+        items: INITIAL_SPARE_CATEGORIES,
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'seedDatabaseIfEmpty');
+  }
+}
+
+/**
+ * Push / Upsert full dataset into Firestore (for manual sync / seed trigger)
+ */
+export async function syncAllToFirestore(payload: {
+  users?: any[];
+  categories?: any[];
+  departments?: any[];
+  machines?: any[];
+  repairRequests?: any[];
+  workOrders?: any[];
+  spareParts?: any[];
+  pmPlans?: any[];
+  pmSchedules?: any[];
+  transactions?: any[];
+  spareCategories?: string[];
+}): Promise<{ success: boolean; syncedCounts: Record<string, number>; errors: string[] }> {
+  const syncedCounts: Record<string, number> = {};
+  const errors: string[] = [];
+
+  const upsertList = async (colName: string, items?: any[]) => {
+    if (!items || items.length === 0) return;
+    try {
+      const batch = writeBatch(db);
+      items.forEach((item) => {
+        if (item?.id) {
+          batch.set(doc(db, colName, item.id), cleanFirestoreData(item), { merge: true });
+        }
+      });
+      await batch.commit();
+      syncedCounts[colName] = items.length;
+    } catch (err: any) {
+      errors.push(`${colName}: ${err?.message || 'Sync error'}`);
+    }
+  };
+
+  await Promise.all([
+    upsertList('users', payload.users),
+    upsertList('categories', payload.categories),
+    upsertList('departments', payload.departments),
+    upsertList('machines', payload.machines),
+    upsertList('repair_requests', payload.repairRequests),
+    upsertList('work_orders', payload.workOrders),
+    upsertList('parts', payload.spareParts),
+    upsertList('pm_plans', payload.pmPlans),
+    upsertList('pm_schedules', payload.pmSchedules),
+    upsertList('spare_transactions', payload.transactions),
+  ]);
+
+  if (payload.spareCategories && payload.spareCategories.length > 0) {
+    try {
+      await setDoc(doc(db, 'app_settings', 'spare_categories'), {
+        id: 'spare_categories',
+        items: payload.spareCategories,
+      });
+      syncedCounts['app_settings/spare_categories'] = payload.spareCategories.length;
+    } catch (err: any) {
+      errors.push(`spare_categories: ${err?.message || 'Sync error'}`);
+    }
+  }
+
+  return {
+    success: errors.length === 0,
+    syncedCounts,
+    errors,
+  };
+}
+
+/**
  * Firestore Helper to load a full collection
  */
 export async function loadCollection<T>(collectionName: string): Promise<T[]> {
@@ -243,22 +324,99 @@ export async function loadCollection<T>(collectionName: string): Promise<T[]> {
     });
     return items;
   } catch (err) {
-    console.error(`[Firebase] Failed to load collection ${collectionName}:`, err);
-    throw err;
+    handleFirestoreError(err, OperationType.GET, collectionName);
   }
+}
+
+/**
+ * Real-time onSnapshot listener for a Firestore collection
+ */
+export function subscribeCollection<T>(
+  collectionName: string,
+  onData: (items: T[]) => void
+): Unsubscribe {
+  const colRef = collection(db, collectionName);
+  return onSnapshot(
+    colRef,
+    (snapshot) => {
+      const items: T[] = [];
+      snapshot.forEach((d) => {
+        items.push(d.data() as T);
+      });
+      onData(items);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.GET, collectionName);
+    }
+  );
+}
+
+/**
+ * Real-time onSnapshot listener for a single Firestore document
+ */
+export function subscribeDocument<T>(
+  collectionName: string,
+  docId: string,
+  onData: (item: T | null) => void
+): Unsubscribe {
+  const path = `${collectionName}/${docId}`;
+  const docRef = doc(db, collectionName, docId);
+  return onSnapshot(
+    docRef,
+    (snapshot) => {
+      onData(snapshot.exists() ? (snapshot.data() as T) : null);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.GET, path);
+    }
+  );
 }
 
 /**
  * Firestore Helper to save an individual document
  */
-export async function saveDocument<T extends { id: string }>(collectionName: string, item: T): Promise<void> {
+export async function saveDocument<T extends { id: string }>(
+  collectionName: string,
+  item: T
+): Promise<void> {
+  const path = `${collectionName}/${item.id}`;
   try {
     const docRef = doc(db, collectionName, item.id);
     const sanitized = cleanFirestoreData(item);
     await setDoc(docRef, sanitized);
   } catch (err) {
-    console.error(`[Firebase] Failed to save document to ${collectionName} with ID ${item.id}:`, err);
-    throw err;
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+/**
+ * Firestore Helper to save a settings document inside app_settings
+ */
+export async function saveAppSetting<T extends Record<string, any>>(
+  settingId: string,
+  data: T
+): Promise<void> {
+  const path = `app_settings/${settingId}`;
+  try {
+    const docRef = doc(db, 'app_settings', settingId);
+    const sanitized = cleanFirestoreData({ ...data, id: settingId });
+    await setDoc(docRef, sanitized);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+/**
+ * Firestore Helper to load a settings document from app_settings
+ */
+export async function loadAppSetting<T>(settingId: string): Promise<T | null> {
+  const path = `app_settings/${settingId}`;
+  try {
+    const docRef = doc(db, 'app_settings', settingId);
+    const snap = await getDoc(docRef);
+    return snap.exists() ? (snap.data() as T) : null;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, path);
   }
 }
 
@@ -266,11 +424,11 @@ export async function saveDocument<T extends { id: string }>(collectionName: str
  * Firestore Helper to delete an individual document
  */
 export async function deleteDocument(collectionName: string, id: string): Promise<void> {
+  const path = `${collectionName}/${id}`;
   try {
     const docRef = doc(db, collectionName, id);
     await deleteDoc(docRef);
   } catch (err) {
-    console.error(`[Firebase] Failed to delete document from ${collectionName} with ID ${id}:`, err);
-    throw err;
+    handleFirestoreError(err, OperationType.DELETE, path);
   }
 }

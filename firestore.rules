@@ -1,8 +1,14 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Permissive rules for industrial ERP application
+    // CMMS Industrial ERP collections
     match /users/{userId} {
+      allow read, write: if true;
+    }
+    match /categories/{categoryId} {
+      allow read, write: if true;
+    }
+    match /departments/{departmentId} {
       allow read, write: if true;
     }
     match /machines/{machineId} {
@@ -32,7 +38,13 @@ service cloud.firestore {
     match /notifications/{notifyId} {
       allow read, write: if true;
     }
-    match /{document=**} {
+    match /notification_logs/{logId} {
+      allow read, write: if true;
+    }
+    match /app_settings/{settingId} {
+      allow read, write: if true;
+    }
+    match /test/{docId} {
       allow read, write: if true;
     }
   }
