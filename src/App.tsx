@@ -979,6 +979,7 @@ function CMMSApp() {
               setSchedules={handleSetPmSchedules}
               machines={machines}
               currentUserRole={currentUser.role}
+              currentUserName={currentUser.name}
               addAuditLog={addAuditLog}
               triggerNotification={triggerNotification}
               triggerLineAlert={triggerLineAlert}
